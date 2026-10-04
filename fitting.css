@@ -1,0 +1,55 @@
+/* The fitter writes only these three relative type variables on the text node.
+   Baseline typography stays on its parent, so each refit starts from the
+   authored style rather than compounding the previous adjustment. */
+[data-fit-text] {
+  min-inline-size: 0;
+  font-size: var(--fit-font-size, inherit);
+  line-height: var(--fit-line-height, inherit);
+  letter-spacing: var(--fit-letter-spacing, inherit);
+  text-wrap: wrap;
+}
+
+[data-fit] {
+  position: relative;
+}
+
+[data-fit-mode="line"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.label[data-composition="canvas"] [data-fit-mode="line"] [data-fit-text] {
+  flex: none;
+  inline-size: max-content;
+  white-space: nowrap;
+}
+
+[data-fit-last-line="justify"] {
+  text-align-last: justify;
+}
+
+/* Opt in with ?fit-debug. These labels do not participate in layout. */
+body[data-fit-debug] [data-fit] {
+  outline: 1px dashed #ffca70;
+  outline-offset: -1px;
+}
+
+body[data-fit-debug] [data-fit-status="filled"] {
+  outline-color: #69e9b5;
+}
+
+body[data-fit-debug] [data-fit]::after {
+  content: attr(data-fit) " / " attr(data-fit-source) " / " attr(data-fit-fill);
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 2;
+  padding: 2px 4px;
+  background: #111;
+  color: #fff;
+  font: 9px/1.2 monospace;
+  letter-spacing: 0;
+  text-transform: none;
+  writing-mode: horizontal-tb;
+  pointer-events: none;
+}

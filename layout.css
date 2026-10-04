@@ -1,0 +1,80 @@
+/* Layout recipes own geometry. Text fitting never changes these tracks.
+   A future desktop recipe can rearrange the same named regions, or introduce
+   new regions using the same content pools and fitting profiles. */
+.label {
+  --rail-width: 30px;
+  --canvas-height: max(100svh, 46rem);
+  --intro-height: 80px;
+  --panel-height: clamp(410px, 55svh, 460px);
+  --story-min-height: 130px;
+  --footer-height: 34px;
+
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--rail-width);
+  grid-template-areas:
+    "intro intro intro"
+    "left panel right"
+    "story story story"
+    "footer footer footer";
+  gap: 0;
+  width: 100%;
+  max-width: var(--label-width);
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.label > *,
+.label__panel > *,
+.identity > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Every nested grid must use the assigned width, not the intrinsic width of
+   a long line. The two rails are deducted by the outer grid exactly once. */
+.label__panel,
+.identity,
+.work-links {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Without JS, or if the content cannot fit safely, use normal document flow.
+   The viewport recipe is activated only once the fonts and fitter are ready.
+   svh keeps browser-toolbar changes from constantly changing the chosen text. */
+.label[data-layout="mobile"][data-composition="canvas"] {
+  height: var(--canvas-height);
+  grid-template-rows:
+    var(--intro-height)
+    var(--panel-height)
+    minmax(var(--story-min-height), 1fr)
+    var(--footer-height);
+}
+
+.label[data-layout="mobile"][data-composition="canvas"] .label__panel {
+  grid-template-rows: auto auto minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.label[data-composition="canvas"] .text-display {
+  min-height: 1.1em;
+}
+
+.label__panel {
+  container-type: inline-size;
+}
+
+/* Accessibility fallback: normal text flow, including wrapping long titles.
+   No region hides overflow and no passage is truncated to make it fit. */
+.label[data-composition="flow"] [data-fit-mode="line"] [data-fit-text] {
+  white-space: normal;
+}
+
+@media print {
+  .label[data-layout][data-composition="canvas"] {
+    height: auto;
+    grid-template-rows: auto;
+  }
+
+  .label[data-layout][data-composition="canvas"] .label__panel {
+    grid-template-rows: auto;
+  }
+}

@@ -1,0 +1,106 @@
+/* Typography foundation, transcribed from Figma frame 2018:608.
+   Tokens hold values; role classes compose them into reusable text styles.
+   Roles are independent of HTML heading levels and component placement. */
+:root {
+  --font-condensed: "Oswald", "Arial Narrow", sans-serif;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+
+  --font-size-sm: 13px;
+  --font-size-md: 16px;
+  --font-size-lg: 26px;
+  --font-size-xl: 40px;
+
+  --leading-solid: 1;
+  --leading-compact: 1.25;
+  --leading-normal: 1.4;
+
+  --tracking-tight: -0.02em;
+  --tracking-normal: 0;
+  --tracking-open: 0.04em;
+  --tracking-wide: 0.06em;
+  --tracking-extra-wide: 0.12em;
+}
+
+.text-display,
+.text-title,
+.text-label,
+.text-body,
+.text-caption {
+  font-family: var(--font-condensed);
+  font-style: normal;
+  font-synthesis: none;
+}
+
+/* Large, prominent text. */
+.text-display {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-solid);
+  letter-spacing: var(--tracking-open);
+  text-transform: uppercase;
+}
+
+/* An explicit fluid baseline for the name. Fine fitting remains bounded
+   around this size; the fitter is not responsible for responsive scaling. */
+.text-display--fluid {
+  font-size: clamp(28px, 13.6cqi, 72px);
+}
+
+/* Secondary titles, whether linked or plain text. */
+.text-title {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-solid);
+  letter-spacing: var(--tracking-open);
+  text-transform: uppercase;
+}
+
+/* Small emphatic text. Modifiers can be combined with this base class:
+   text-label text-label--wide                  -> wider tracking
+   text-label text-label--wide text-label--solid -> wider tracking, solid leading
+   Solid leading changes line height; it does not prevent wrapping. */
+.text-label {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-normal);
+  letter-spacing: var(--tracking-open);
+  text-transform: uppercase;
+}
+
+.text-label--wide {
+  letter-spacing: var(--tracking-wide);
+}
+
+.text-label--solid {
+  line-height: var(--leading-solid);
+}
+
+/* Running text, with a denser variant for compact passages. */
+.text-body {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-normal);
+  letter-spacing: var(--tracking-normal);
+  text-transform: none;
+}
+
+.text-body--compact {
+  line-height: var(--leading-compact);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* Small supporting text; orientation and placement belong to components. */
+.text-caption {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-solid);
+  letter-spacing: var(--tracking-extra-wide);
+  text-transform: uppercase;
+}
+
+/* Alignment is independent of the type role. */
+.text-justify {
+  text-align: justify;
+  hyphens: manual;
+}

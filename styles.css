@@ -1,0 +1,126 @@
+@import url("./reset.css");
+@import url("./typography.css");
+@import url("./layout.css");
+@import url("./fitting.css");
+
+/* Component colors and layout. Reusable type lives in typography.css. */
+:root {
+  --color-blue: #1b1bb2;
+  --color-paper: #fff;
+  --color-ink: #000;
+  --label-width: 42rem;
+  --space: clamp(0.625rem, 2.4vw, 1rem);
+}
+
+body {
+  background: var(--color-blue);
+  color: var(--color-ink);
+  font-family: var(--font-condensed);
+  font-synthesis: none;
+}
+
+a {
+  color: var(--color-blue);
+  text-decoration-thickness: 0.115em;
+  text-underline-offset: auto;
+}
+
+a:hover {
+  text-decoration-thickness: 0.14em;
+}
+
+a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+::selection {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+/* Grid geometry lives in layout.css; component surfaces live here. */
+.label {
+  padding: 0;
+  background: var(--color-blue);
+  color: var(--color-paper);
+}
+
+.label__intro {
+  grid-area: intro;
+  padding: 10px;
+}
+
+.label__panel {
+  grid-area: panel;
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.identity {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.work-links {
+  display: grid;
+  gap: 7px;
+  justify-items: center;
+}
+
+.topics,
+.features {
+  padding: 10px 10px 0;
+}
+
+.features span {
+  scroll-margin-block: var(--space);
+}
+
+.features span:target {
+  background: var(--color-blue);
+  color: var(--color-paper);
+}
+
+.label__side {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0;
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+  text-align: center;
+}
+
+.label__side p {
+  white-space: nowrap;
+}
+
+.label__side--left {
+  grid-area: left;
+  transform: rotate(180deg);
+}
+
+.label__side--right {
+  grid-area: right;
+  transform: rotate(180deg);
+}
+
+.label__story {
+  grid-area: story;
+  padding: 10px;
+}
+
+.label__footer {
+  grid-area: footer;
+  margin-inline: 8px;
+  padding: 4px 8px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  text-align: justify;
+}
