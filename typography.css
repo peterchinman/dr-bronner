@@ -7,6 +7,7 @@
   --font-weight-semibold: 600;
 
   --font-size-sm: 13px;
+  --font-size-xs: 12px;
   --font-size-md: 16px;
   --font-size-lg: 26px;
   --font-size-xl: 40px;
@@ -20,13 +21,17 @@
   --tracking-open: 0.04em;
   --tracking-wide: 0.06em;
   --tracking-extra-wide: 0.12em;
+  --tracking-note: 0.07em;
+  --tracking-shout: 0.33em;
 }
 
 .text-display,
 .text-title,
 .text-label,
 .text-body,
-.text-caption {
+.text-caption,
+.text-shout,
+.text-note {
   font-family: var(--font-condensed);
   font-style: normal;
   font-synthesis: none;
@@ -44,7 +49,7 @@
 /* An explicit fluid baseline for the name. Fine fitting remains bounded
    around this size; the fitter is not responsible for responsive scaling. */
 .text-display--fluid {
-  font-size: clamp(28px, 13.6cqi, 72px);
+  font-size: var(--display-size, clamp(28px, 13.6cqi, 72px));
 }
 
 /* Secondary titles, whether linked or plain text. */
@@ -99,8 +104,28 @@
   text-transform: uppercase;
 }
 
-/* Alignment is independent of the type role. */
+/* Short calls and small passages from Figma 2073:2. Orientation belongs to
+   the layout, so either role can be reused in horizontal or vertical regions. */
+.text-shout {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-solid);
+  letter-spacing: var(--tracking-shout);
+  text-transform: uppercase;
+}
+
+.text-note {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-normal);
+  letter-spacing: var(--tracking-note);
+  text-transform: none;
+}
+
+/* Alignment is independent of the type role. Paragraphs are fully
+   justified: the last line fills the measure like the others. */
 .text-justify {
   text-align: justify;
+  text-align-last: justify;
   hyphens: manual;
 }

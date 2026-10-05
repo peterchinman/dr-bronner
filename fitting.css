@@ -7,6 +7,7 @@
   line-height: var(--fit-line-height, inherit);
   letter-spacing: var(--fit-letter-spacing, inherit);
   text-wrap: wrap;
+  overflow-wrap: break-word;
 }
 
 [data-fit] {
@@ -25,8 +26,26 @@
   white-space: nowrap;
 }
 
-[data-fit-last-line="justify"] {
+/* Optimally broken paragraphs are rendered one span per line: the fitter
+   chose the words on each line, and the browser stretches each span to the
+   measure; a shrunk line carries its own negative word-spacing. Inline-block
+   keeps copied text free of line breaks; the hyphen drawn at a broken word
+   is not selectable, so a copied word is whole. */
+[data-fit-line] {
+  display: inline-block;
+  inline-size: 100%;
+  white-space: nowrap;
+  text-align: justify;
   text-align-last: justify;
+}
+
+/* A single word, or a line measured before the browser justifies it. */
+[data-fit-line="natural"] {
+  text-align-last: start;
+}
+
+[data-fit-hyphen] {
+  user-select: none;
 }
 
 /* Opt in with ?fit-debug. These labels do not participate in layout. */

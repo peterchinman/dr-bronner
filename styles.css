@@ -41,18 +41,16 @@ a:focus-visible {
 
 /* Grid geometry lives in layout.css; component surfaces live here. */
 .label {
-  padding: 0;
+  padding: 0 var(--label-inset, 0px);
   background: var(--color-blue);
   color: var(--color-paper);
 }
 
 .label__intro {
-  grid-area: intro;
-  padding: 10px;
+  padding: var(--intro-padding, 10px);
 }
 
 .label__panel {
-  grid-area: panel;
   display: grid;
   gap: 8px;
   padding: 8px 0;
@@ -95,30 +93,32 @@ a:focus-visible {
   writing-mode: vertical-rl;
   text-orientation: sideways;
   text-align: center;
+  transform: rotate(180deg);
 }
 
 .label__side p {
   white-space: nowrap;
 }
 
-.label__side--left {
-  grid-area: left;
-  transform: rotate(180deg);
+.label__shout {
+  align-items: center;
+  justify-content: center;
+  padding-block: 4px;
+  text-align: center;
 }
 
-.label__side--right {
-  grid-area: right;
-  transform: rotate(180deg);
+.label__note {
+  padding: 8px var(--note-inset, 4px);
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
 
 .label__story {
-  grid-area: story;
-  padding: 10px;
+  padding: var(--story-padding, 10px);
 }
 
 .label__footer {
-  grid-area: footer;
-  margin-inline: 8px;
+  margin-inline: var(--footer-margin, 8px);
   padding: 4px 8px;
   background: var(--color-paper);
   color: var(--color-ink);

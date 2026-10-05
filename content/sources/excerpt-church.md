@@ -1,0 +1,4 @@
+---
+tags: [excerpt]
+---
+“I was sleeping next to the church, and I woke up and I had nothing to do and nothing to eat so I was playing some gee-tar on the corner, and some lady in a huge hat came by and she asked if I’d like to have breakfast with her. And I say, Sure would, but I’m trying to raise up another twenty dollars. And she rolls me out a crisp 20 from a big ole wad in her purse she’s says Pack it up. And we’re walking on the street and she’s asking me What’d your mom do? and Was I a sezzarian or a vaginal birth? and we get to the diner and I order a big steak breakfast.” He smiles as wide as a train crossing. “And I think that once we’re done eating she’s gonna ask me to, you know, come back to her place and piss on her or something or play mommy, so when she hefts all two hundred pounds of her up to haul herself to the bathroom I walk right out of there. And I go back to the corner where she met me and I write this song. Wanna hear it?”
