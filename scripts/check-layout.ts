@@ -138,7 +138,7 @@ try {
   await call("Runtime.enable");
   await call("Network.enable");
   await call("Network.setCacheDisabled", { cacheDisabled: true });
-  await resize(393);
+  await resize(375, 667, true);
   await call("Page.navigate", { url });
   let ready = false;
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -146,6 +146,12 @@ try {
     await pause(100);
   }
   assert.ok(ready, "Composition initialized");
+  const initialMobile = await evaluate<{ textScale: number; complete: boolean; overflowRegions: string[] }>(
+    "(() => { const r = window.labelComposition.report(); return { textScale: r.textScale, complete: r.complete, overflowRegions: r.overflowRegions }; })()",
+  );
+  assert.equal(initialMobile.textScale, 0.9, `Initial mobile 375x667 load must compute textScale=0.9 (got ${initialMobile.textScale})`);
+  assert.equal(initialMobile.complete, true, "Initial mobile 375x667 load completes cleanly without manual refit");
+  assert.deepEqual(initialMobile.overflowRegions, [], "Initial mobile 375x667 load has zero overflowing regions");
   const compiledCollection = JSON.parse(sourcesJSON(compileContent(root, { demo })));
   assert.deepEqual(await (await fetch(`${url}/content/sources.json`)).json(), compiledCollection, "Dev serves only the selected content mode");
   const allowedIds = new Set<string>(compiledCollection.sources.map((source: { id: string }) => source.id));
@@ -153,7 +159,7 @@ try {
   assert.equal(await evaluate("document.title"), siteCopy.title, "Page title comes from the content file");
   assert.equal(await evaluate('[...document.fonts].some(font => font.family === "Oswald" && font.status === "loaded")'), true, "Tests must measure the real Oswald font");
   const viewportCases: [number, number][] = [
-    [757, 808], [320, 640], [361, 767], [375, 667], [390, 844], [393, 852], [414, 896], [430, 932], [460, 832],
+    [757, 808], [320, 640], [361, 767], [375, 667], [390, 844], [393, 852], [414, 896], [430, 932], [440, 956], [430, 1040], [460, 832],
     [639, 832], [640, 832], [641, 832], [700, 852], [850, 1272], [899, 832],
     [900, 832], [900, 900], [1024, 768], [1024, 900], [1179, 832],
     [1180, 832], [1280, 720], [1280, 832], [1440, 900], [1920, 1080],

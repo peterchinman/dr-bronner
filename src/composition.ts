@@ -15,7 +15,7 @@ import { expandListSources, flowPool, regionPool, sourceGroup, sourceParts, sour
 import type { Collection, Source } from "./collection.ts";
 import { contentSize, outerBlockSize, readLineBounds } from "./fit-geometry.ts";
 import { FIT_TOLERANCE, fitProfiles } from "./fit-rules.ts";
-import type { FitProfileName } from "./fit-rules.ts";
+import type { FitProfileName, SeenCounts } from "./fit-rules.ts";
 import { containedSource, fitCandidates } from "./fit-search.ts";
 import type { Fit, FitInput } from "./fit-search.ts";
 import { fitColumn, fitIntrinsicStack } from "./column-search.ts";
@@ -156,6 +156,8 @@ export interface CompositionOptions {
   site?: SiteSpec;
   /** A position in [0, count) among the good fits (optionally keyed by region name); the default takes the best. */
   pick?: (count: number, region?: string) => number;
+  /** Prior-visit seen counts per version group; lesser-seen good fits are prioritized before `pick`. */
+  seen?: SeenCounts;
   /** Per-visit seed for expanding list-backed sources into shuffled prefixes; defaults to 0. */
   seed?: number;
   /** Outline regions with their source and fill, and log a table per composition. */
@@ -439,7 +441,7 @@ function overflowsFlow(flow: FlowContainer): boolean {
 
 export function startComposition(
   label: HTMLElement,
-  { collection, measurer, site = defaultSite, pick, seed = 0, debug = false }: CompositionOptions,
+  { collection, measurer, site = defaultSite, pick, seen, seed = 0, debug = false }: CompositionOptions,
 ): LabelComposition {
   // Identity and navigation keep their structure. Only marked text leaves vary.
   // Each region draws from the sources carrying any of its tags.
@@ -562,12 +564,19 @@ export function startComposition(
     for (const flow of flows) {
       if (!activeFlows.includes(flow)) restoreFlow(flow);
     }
+    // Measure viewport scale BEFORE setting data-composition="canvas", because activating
+    // nowrap on unfitted line regions (like a wide SSR footer) can transiently overflow
+    // narrow mobile viewports and cause mobile browsers to zoom out window.innerWidth.
+    const measureTextScale = (): number => textScaleForViewport(
+      { width: window.innerWidth, height: window.innerHeight },
+      readTextScaleRecipe(getComputedStyle(label)),
+    );
+    textScale = measureTextScale();
     label.dataset.composition = "canvas";
     label.dataset.compositionStatus = "complete";
     delete label.dataset.compositionReason;
     measurer.beginPass();
     try {
-      textScale = textScaleForViewport({ width: window.innerWidth, height: window.innerHeight }, readTextScaleRecipe(getComputedStyle(label)));
       label.style.setProperty("--text-scale", String(textScale));
       // Activating the canvas can change scrollbar space. If that changes the
       // width, discard the old measurements and fit again.
@@ -632,11 +641,11 @@ export function startComposition(
             const stacked = fitIntrinsicStack(
               { name: region.name, maxHeight: Infinity, members: [{ input: effectiveInput, lines: effectiveInput.lineBounds, targetLines: override.targetLines }] },
               measurer,
-              { exclude: used, pinned, pick: regionPick },
+              { exclude: used, pinned, pick: regionPick, seen },
             );
             fit = stacked?.members[0] ?? null;
           } else {
-            fit = fitCandidates(effectiveInput, measurer, { exclude: used, only, pick: regionPick });
+            fit = fitCandidates(effectiveInput, measurer, { exclude: used, only, pick: regionPick, seen });
           }
           lastRegions.set(region, { input, used: fit?.block ?? 0 });
           if (fit) {
@@ -688,7 +697,16 @@ export function startComposition(
             return { input, lines, targetLines: override?.targetLines };
           });
           const pinned = new Map(stack.members.filter(member => selected.has(member)).map(member => [member.name, member.rendered]));
-          const fit = fitIntrinsicStack({ name: stack.name, maxHeight, members }, measurer, { exclude: used, pinned, pick: pickFor(stack.name) });
+          const fit = fitIntrinsicStack({ name: stack.name, maxHeight, members }, measurer, { exclude: used, pinned, pick: pickFor(stack.name), seen })
+            ?? fitIntrinsicStack(
+              {
+                name: stack.name,
+                maxHeight,
+                members: members.map(member => ({ ...member, lines: { min: 1, max: member.lines.max } })),
+              },
+              measurer,
+              { exclude: used, pinned, pick: pickFor(stack.name), seen },
+            );
           if (fit) {
             stack.element.dataset.fitStackStatus = "composed";
             stack.members.forEach((member, index) => {
@@ -708,7 +726,7 @@ export function startComposition(
 
         const fitTogether = (column: Column, input: ColumnInput): void => {
           const pinned = new Map(column.members.filter(member => selected.has(member)).map(member => [member.name, member.rendered]));
-          const fit = fitColumn(input, measurer, { exclude: used, pinned, pick: pickFor(column.name) });
+          const fit = fitColumn(input, measurer, { exclude: used, pinned, pick: pickFor(column.name), seen });
           if (fit) {
             column.element.dataset.fitColumnStatus = "composed";
             column.members.forEach((member, index) => {
@@ -799,7 +817,7 @@ export function startComposition(
           for (const flow of activeFlows) {
             const input = flowInputs.get(flow);
             if (!input) continue;
-            const fit = fitFlow(input, measurer, { exclude: used, pick: pickFor(flow.name) });
+            const fit = fitFlow(input, measurer, { exclude: used, pick: pickFor(flow.name), seen });
             if (fit) {
               applyFlowFit(flow, fit);
               for (const item of fit.items) used.add(item.sourceGroup);
@@ -856,7 +874,13 @@ export function startComposition(
           runFlows();
         }
 
-        if (Math.abs(label.getBoundingClientRect().width - widthBefore) <= FIT_TOLERANCE) break;
+        const nextScale = measureTextScale();
+        const scaleChanged = Math.abs(nextScale - textScale) > 1e-4;
+        if (scaleChanged) {
+          textScale = nextScale;
+          label.style.setProperty("--text-scale", String(textScale));
+        }
+        if (!scaleChanged && Math.abs(label.getBoundingClientRect().width - widthBefore) <= FIT_TOLERANCE) break;
       }
 
       // The browser verifies the painted result; it never searches or remeasures candidates.

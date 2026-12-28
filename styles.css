@@ -88,10 +88,12 @@ a:focus-visible {
 }
 
 .panel-kicker {
+  flex: none;
   text-align: center;
 }
 
 .work-links {
+  flex: none;
   display: grid;
   gap: 7px;
   justify-items: center;
@@ -155,16 +157,16 @@ a:focus-visible {
 }
 
 /* Arched SVG ribbon + promoted site title (Figma 2091:188).
-   Below 460px (phones), the ribbon's inner cavity between the folded tails is
-   too narrow and shallow to comfortably frame PETER CHINMAN, so the title sits
-   cleanly beneath the tails at full width with balanced breathing room.
-   From 460px upward, a 2-row grid overlay (47% arch / 53% blue cavity) centers
-   PETER CHINMAN visually between the curved arch bottom and the white panel. */
+   Below 350px (ultra-narrow phones), the ribbon's inner cavity between the
+   folded tails is too tight to frame PETER CHINMAN horizontally, so the title
+   sits just beneath the tails. From 350px upward, a 2-row grid overlay
+   (49% arch / 51% blue cavity + 6px bottom cushion) centers PETER CHINMAN
+   visually between the curved arch bottom and the white panel. */
 .hero-banner {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-block: var(--band-gap) 14px;
+  padding-block: var(--band-gap) 10px;
   padding-inline: var(--blue-pad-x);
 }
 
@@ -172,19 +174,20 @@ a:focus-visible {
   color: var(--color-paper);
   text-align: center;
   letter-spacing: var(--tracking-wide);
-  margin-block-start: -10px;
+  margin-block-start: -16px;
 }
 
-@media (width >= 460px) {
+@media (width >= 350px) {
   .hero-banner {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    /* Row 1 (47%) covers the white arch curve (44.1% at center, ~50% over the title edges);
-       Row 2 (53%) + 4px bottom cushion centers the title cleanly above the white panel. */
-    grid-template-rows: 47% 53%;
+    /* Mobile compact ribbon is shorter relative to the title: allocate 56% to
+       the arch curve so PETER CHINMAN keeps comfortable clearance below the
+       curved arch (even at its outer P/N edges) while staying centered above the panel. */
+    grid-template-rows: 56% 44%;
     align-items: center;
     justify-items: center;
-    padding-block: var(--band-gap) 4px;
+    padding-block: var(--band-gap) 8px;
   }
 
   .hero-banner > .label__ribbon {
@@ -204,6 +207,11 @@ a:focus-visible {
 }
 
 @media (width >= 640px) {
+  .hero-banner {
+    grid-template-rows: 49% 51%;
+    padding-block: var(--band-gap) 4px;
+  }
+
   .hero-banner > .hero-banner__name {
     letter-spacing: var(--tracking-extra-wide);
   }

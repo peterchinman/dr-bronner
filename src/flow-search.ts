@@ -2,17 +2,19 @@
    Packs 1..N distinct-group `(title + body)` snippets separated by thin dividers
    into a fixed-height column (such as `outer-left` / `outer-right`) so their
    combined height fills the column cleanly under one shared body leading rhythm. */
-import { sourceGroup } from "./collection.ts";
+import { baseSourceId, sourceGroup } from "./collection.ts";
 import {
   clamp,
   coverageRules,
   FIT_TOLERANCE,
+  GOOD_FIT_MARGIN,
   goodFits,
   scoreFit,
   scoringWeights,
+  selectGoodFit,
   TARGET_FILL,
 } from "./fit-rules.ts";
-import type { FitProfile } from "./fit-rules.ts";
+import type { FitProfile, SeenCounts } from "./fit-rules.ts";
 import { candidateAt, fitCandidates, setCandidates } from "./fit-search.ts";
 import type { Fit, FitInput, SetCandidate } from "./fit-search.ts";
 import type { Measurer, TypeStyle } from "./text-measure.ts";
@@ -70,6 +72,8 @@ export interface FlowSearchOptions {
   readonly exclude?: ReadonlySet<string>;
   /** A position in [0, count) among the good fits; omitted takes the best. */
   readonly pick?: (count: number) => number;
+  /** Prior-visit seen counts per version group; lesser-seen packs are prioritized. */
+  readonly seen?: SeenCounts;
 }
 
 export interface FlowPackedItem {
@@ -134,7 +138,7 @@ const MAX_ASSIGNMENTS_PER_TUPLE = 6;
 export function fitFlow(
   input: FlowInput,
   measurer: Measurer,
-  { exclude = new Set<string>(), pick = () => 0 }: FlowSearchOptions = {},
+  { exclude = new Set<string>(), pick = () => 0, seen }: FlowSearchOptions = {},
 ): FlowFit | null {
   const { inline, block, gap, dividerHeight, heading, body } = input;
   const minItems = Math.max(1, input.minItems);
@@ -217,10 +221,25 @@ export function fitFlow(
 
   if (!byLines.size) return null;
 
-  // Keep up to MAX_PER_LINE_COUNT best-scoring distinct-group items per line count.
+  // Keep up to MAX_PER_LINE_COUNT best-scoring distinct-group items per line count,
+  // prioritizing lesser-seen items among those within GOOD_FIT_MARGIN of the bucket's best.
+  const seenOf = (group: string): number => seen?.get(baseSourceId(group)) ?? 0;
   const lineCounts = [...byLines.keys()].sort((a, b) => a - b);
   for (const count of lineCounts) {
-    const sorted = byLines.get(count)!.sort((a, b) => a.spacingScore - b.spacingScore || a.source.id.localeCompare(b.source.id));
+    const items = byLines.get(count)!;
+    const bestSpacing = Math.min(...items.map(item => item.spacingScore));
+    const sorted = items.sort((a, b) => {
+      if (seen && seen.size > 0) {
+        const aGood = a.spacingScore - bestSpacing <= GOOD_FIT_MARGIN;
+        const bGood = b.spacingScore - bestSpacing <= GOOD_FIT_MARGIN;
+        if (aGood !== bGood) return aGood ? -1 : 1;
+        if (aGood && bGood) {
+          const seenDiff = seenOf(a.group) - seenOf(b.group);
+          if (seenDiff !== 0) return seenDiff;
+        }
+      }
+      return a.spacingScore - b.spacingScore || a.source.id.localeCompare(b.source.id);
+    });
     const pruned: MeasuredItem[] = [];
     const seenGroups = new Set<string>();
     for (const item of sorted) {
@@ -445,5 +464,5 @@ export function fitFlow(
   if (!candidatesByKey.size) return null;
   const ranked = [...candidatesByKey.values()].sort((a, b) => a.score - b.score);
   const good = goodFits(ranked);
-  return good[clamp(Math.floor(pick(good.length)), 0, good.length - 1)] ?? null;
+  return selectGoodFit(good, pick, choice => choice.items.map(item => item.sourceGroup), seen);
 }

@@ -9,7 +9,8 @@
    region the whole height. All members move their leading by the same
    factor, inside every member's profile, so the column keeps one rhythm. */
 import { sourceGroup } from "./collection.ts";
-import { clamp, columnRules, FIT_TOLERANCE, goodFits, scoreFit, scoringWeights, TARGET_FILL } from "./fit-rules.ts";
+import { clamp, columnRules, FIT_TOLERANCE, goodFits, scoreFit, scoringWeights, selectGoodFit, TARGET_FILL } from "./fit-rules.ts";
+import type { SeenCounts } from "./fit-rules.ts";
 import type { LineBounds } from "./fit-geometry.ts";
 import { blockTrackingDeltas, candidateAt, setCandidates } from "./fit-search.ts";
 import type { Fit, FitInput, SetCandidate } from "./fit-search.ts";
@@ -37,6 +38,8 @@ export interface ColumnSearchOptions {
   pinned?: ReadonlyMap<string, string>;
   /** A position in [0, count) among the good fits; omitted means the best. */
   pick?: (count: number) => number;
+  /** Prior-visit seen counts per version group; lesser-seen good fits are prioritized. */
+  seen?: SeenCounts;
 }
 
 export interface ColumnFit {
@@ -119,7 +122,7 @@ function setScore(input: FitInput, set: SetCandidate): number {
   return scoreFit(candidateAt(input, set, leading, set.metrics.lines * Math.floor(leading * 64) / 64)).total;
 }
 
-export function fitColumn(column: ColumnInput, measurer: Measurer, { exclude = new Set<string>(), pinned = new Map(), pick = () => 0 }: ColumnSearchOptions = {}): ColumnFit | null {
+export function fitColumn(column: ColumnInput, measurer: Measurer, { exclude = new Set<string>(), pinned = new Map(), pick = () => 0, seen }: ColumnSearchOptions = {}): ColumnFit | null {
   const { members, height } = column;
   if (height <= 0 || !members.length) return null;
   const bounds = shareBounds(column);
@@ -192,7 +195,7 @@ export function fitColumn(column: ColumnInput, measurer: Measurer, { exclude = n
   visitCounts(0);
 
   const good = goodFits([...best.values()].map(choice => choice.fit).sort((a, b) => a.score - b.score));
-  return good[clamp(Math.floor(pick(good.length)), 0, good.length - 1)] ?? null;
+  return selectGoodFit(good, pick, choice => choice.members.map(member => member.sourceGroup), seen);
 }
 
 export interface IntrinsicMember {
@@ -231,7 +234,7 @@ const UNDER_MIN_LINE_WEIGHT = 25;
 export function fitIntrinsicStack(
   stack: IntrinsicStackInput,
   measurer: Measurer,
-  { exclude = new Set<string>(), pinned = new Map(), pick = () => 0 }: ColumnSearchOptions = {},
+  { exclude = new Set<string>(), pinned = new Map(), pick = () => 0, seen }: ColumnSearchOptions = {},
 ): IntrinsicStackFit | null {
   const { members, maxHeight } = stack;
   if (maxHeight <= 0 || !members.length) return null;
@@ -371,5 +374,5 @@ export function fitIntrinsicStack(
   }
 
   const good = goodFits([...best.values()].map(choice => choice.fit).sort((a, b) => a.score - b.score));
-  return good[clamp(Math.floor(pick(good.length)), 0, good.length - 1)] ?? null;
+  return selectGoodFit(good, pick, choice => choice.members.map(member => member.sourceGroup), seen);
 }

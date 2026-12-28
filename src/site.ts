@@ -4,7 +4,7 @@
    modular stacked outer wing columns, the semantic component tree, and 2D
    responsive (width × height) recipes:
      width bands:  mobile (<640) -> spread (640-899) -> wide (900-1179) -> poster (>=1180)
-     height bands: standard (<920) -> tall (>=920, adding the BIG LETTER billboard above
+     height bands: standard (<1020) -> tall (>=1020, adding the BIG LETTER billboard above
                    the ribbon and splitting the bottom section into a bold uppercase
                    `story-lead` above `story` so the center white box stays centered). */
 import {
@@ -117,7 +117,7 @@ const wingHeadingStyle = `
 
 /** Height threshold (px) where tall-viewport expansion activates the BIG LETTER billboard
  *  above the ribbon and splits the bottom section into `story-lead` + `story`. */
-export const TALL_MIN_HEIGHT = 920;
+export const TALL_MIN_HEIGHT = 1020;
 
 /** Declaratively derive a `[base, tall]` recipe pair without duplicating grid columns or areas:
  *  inserts the `billboard` row right above `ribbon` (preserving flanking outer columns) and

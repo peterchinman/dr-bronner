@@ -1,0 +1,5 @@
+---
+tags: [excerpt, story-lead, wing]
+title: Park Story
+---
+Little boys were scooting around on skateboards, sitting on them and laying back like luges around the empty fountain. “Pretend we killed all the police.” “Bam, bam.” “Except there’s only one left alive.” They passed & I waved at them & they stopped & asked me why I was wearing a sign. I told them I wrote poems for people. They looked puzzled. I asked if they wanted a poem. “A boat?” I smiled, “Yes, a boat.” They looked at each other. “No but we’ll let you ride the skateboard for a quarter.” I fished around in my pocket but realized I hadn’t made a single dollar yet today. The bubble man said he’d spot me a quarter. I gave it to the taller boy and he inspected it and laid his skateboard on the ground, presenting it to me. I set down my sign and my bag and got on, grinning. “Are you going to push me?” I yelled to him. He smiled and ran over and started pushing me and I steered by leaning from side to side and together we circled the empty fountain a few times. It truly felt fast. I was whooping and smiling.

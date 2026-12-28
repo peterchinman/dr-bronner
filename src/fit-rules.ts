@@ -1,3 +1,4 @@
+import { baseSourceId } from "./collection.ts";
 import type { BreakRules, SpacingQuality } from "./line-breaks.ts";
 
 /* Bounds are editorial decisions, not emergency escape hatches.
@@ -48,6 +49,8 @@ export const justificationRules: BreakRules = {
 /** The measurements scoring needs. fit-search adds the rendering details. */
 export interface FitMetrics {
   sourceId: string;
+  /** Optional version-group key; defaults to `sourceId` when omitted. */
+  sourceGroup?: string;
   mode: FitMode;
   inline: number;
   block: number;
@@ -199,20 +202,51 @@ export function scoreFit(fit: FitMetrics): Score {
 
 export type Scored<T extends FitMetrics> = T & { score: number; terms: Record<string, number> };
 
+/** A map from version-group ID to how many prior visits showed it. */
+export type SeenCounts = ReadonlyMap<string, number>;
+
 export interface ChooseOptions {
   /** A position in [0, count) among the good fits; the default takes the best, which keeps tests deterministic. */
   pick?: (count: number) => number;
+  /** Prior-visit seen counts per version group; when provided, lesser-seen good fits are prioritized. */
+  seen?: SeenCounts;
   /** Maximum score distance above the best candidate that still counts as an equally-good fit. */
   margin?: number;
   /** Maximum unused-fill penalty above the best candidate allowed for variety. */
   fillSlack?: number;
 }
 
+/** Choose from an already-filtered pool of good fits, prioritizing the candidates
+ *  with the lowest mean prior-visit seen count before breaking ties via `pick`. */
+export function selectGoodFit<T>(
+  good: readonly T[],
+  pick: (count: number) => number,
+  groupsOf: (candidate: T) => readonly string[],
+  seen?: SeenCounts,
+): T | null {
+  if (!good.length) return null;
+  let pool = good;
+  if (seen && seen.size > 0) {
+    let minSeen = Infinity;
+    const avgSeen = good.map(candidate => {
+      const groups = groupsOf(candidate);
+      if (!groups.length) return 0;
+      let sum = 0;
+      for (const group of groups) sum += seen.get(baseSourceId(group)) ?? 0;
+      const avg = sum / groups.length;
+      if (avg < minSeen) minSeen = avg;
+      return avg;
+    });
+    pool = good.filter((_, index) => avgSeen[index]! <= minSeen + 1e-9);
+  }
+  return pool[clamp(Math.floor(pick(pool.length)), 0, pool.length - 1)] ?? null;
+}
+
 /* Keep each source's best typographic variant, then choose among the sources
-   whose best is a good fit. */
+   whose best is a good fit, prioritizing lesser-seen version groups. */
 export function chooseFit<T extends FitMetrics>(
   fits: readonly T[],
-  { pick = () => 0, margin = GOOD_FIT_MARGIN, fillSlack = VARIETY_FILL_SLACK }: ChooseOptions = {},
+  { pick = () => 0, seen, margin = GOOD_FIT_MARGIN, fillSlack = VARIETY_FILL_SLACK }: ChooseOptions = {},
 ): Scored<T> | null {
   const bestPerSource = new Map<string, Scored<T>>();
   for (const fit of fits) {
@@ -221,5 +255,5 @@ export function chooseFit<T extends FitMetrics>(
     if (Number.isFinite(total) && (!current || total < current.score)) bestPerSource.set(fit.sourceId, { ...fit, score: total, terms });
   }
   const good = goodFits([...bestPerSource.values()].sort((a, b) => a.score - b.score), { margin, fillSlack });
-  return good[clamp(Math.floor(pick(good.length)), 0, good.length - 1)] ?? null;
+  return selectGoodFit(good, pick, candidate => [candidate.sourceGroup ?? candidate.sourceId], seen);
 }

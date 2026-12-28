@@ -2,6 +2,8 @@
 // the composition. Bundled to js/main.js, which index.html loads.
 import { loadCollection } from "./content.ts";
 import { startComposition } from "./composition.ts";
+import type { CompositionReport } from "./composition.ts";
+import { buildGroupLookup, createVisitSeenTracker, displayedGroups } from "./seen.ts";
 import { createMeasurer } from "./text-measure.ts";
 import { stripSoftHyphensOnCopy } from "./text-selection.ts";
 
@@ -121,11 +123,37 @@ function regionDraw(region = ""): number {
   return (h >>> 0) / 0x100000000;
 }
 
+// Snapshot prior-visit seen counts once so reloads prioritize lesser-seen
+// pieces while staying completely stable across resizes within this visit.
+// Record initial load right away (so quick reloads rotate), and debounce
+// subsequent resize updates so fleeting mid-drag layouts aren't counted.
+const RESIZE_RECORD_SETTLE_MS = 1200;
+const seenTracker = createVisitSeenTracker();
+const groupBySourceId = buildGroupLookup(collection);
+let recordedInitial = false;
+let settleTimer: number | undefined;
+label.addEventListener("compositionchange", event => {
+  const report = (event as CustomEvent<CompositionReport>).detail;
+  if (!report) return;
+  if (!recordedInitial) {
+    recordedInitial = true;
+    seenTracker.record(displayedGroups(report, groupBySourceId));
+    return;
+  }
+  if (settleTimer !== undefined) clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    settleTimer = undefined;
+    const settled = window.labelComposition?.report();
+    if (settled) seenTracker.record(displayedGroups(settled, groupBySourceId));
+  }, RESIZE_RECORD_SETTLE_MS);
+});
+
 try {
   window.labelComposition = startComposition(label, {
     collection,
     measurer: createMeasurer(),
     pick: (count, region) => regionDraw(region) * count,
+    seen: seenTracker.initial,
     seed: visitSeed,
     debug: new URLSearchParams(location.search).has("fit-debug"),
   });

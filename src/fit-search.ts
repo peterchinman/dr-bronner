@@ -6,7 +6,7 @@
    same set candidates for regions that share a column. */
 import { sourceGroup } from "./collection.ts";
 import { chooseFit, clamp, FIT_TOLERANCE, GOOD_FIT_MARGIN, justificationRules, leadingForBox, PREDICTION_MARGIN, scoreFit, scoringWeights, TARGET_FILL, TRACK_FILL_VARIETY_SLACK } from "./fit-rules.ts";
-import type { FitMetrics, FitMode, FitProfile, Scored } from "./fit-rules.ts";
+import type { FitMetrics, FitMode, FitProfile, Scored, SeenCounts } from "./fit-rules.ts";
 import type { LineBounds } from "./fit-geometry.ts";
 import { graphemeSegmenter } from "./text-measure.ts";
 import type { Measurer, TextLayout, TextMetrics, TypeStyle } from "./text-measure.ts";
@@ -57,6 +57,8 @@ export interface FitSearchOptions {
   only?: string | null;
   /** A position in [0, count) among the good fits; omitted means the best. */
   pick?: (count: number) => number;
+  /** Prior-visit seen counts per version group; lesser-seen good fits are prioritized. */
+  seen?: SeenCounts;
   /** Optional override for block tracking deltas (used by coarse-to-fine callers). */
   trackingDeltas?: readonly number[];
 }
@@ -564,8 +566,8 @@ export function fitCandidates(input: FitInput, measurer: Measurer, options: FitS
   const chosen = chooseFit(
     chooseCandidates,
     isTrackFill
-      ? { pick: options.pick, margin: TRACK_FILL_VARIETY_SLACK, fillSlack: TRACK_FILL_VARIETY_SLACK }
-      : { pick: options.pick },
+      ? { pick: options.pick, seen: options.seen, margin: TRACK_FILL_VARIETY_SLACK, fillSlack: TRACK_FILL_VARIETY_SLACK }
+      : { pick: options.pick, seen: options.seen },
   );
   if (!chosen) return null;
   let best = chosen;

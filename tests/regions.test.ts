@@ -88,21 +88,22 @@ test("recipes are ordered with mutually-exclusive 2D width x height media querie
     "wide", "wide-tall",
     "poster", "poster-tall",
   ]);
-  assert.equal(recipes.mobile.media, "(width < 640px) and (height < 920px)");
-  assert.equal(recipes["mobile-tall"].media, "(width < 640px) and (height >= 920px)");
-  assert.equal(recipes.spread.media, "(width >= 640px) and (width < 900px) and (height < 920px)");
-  assert.equal(recipes["spread-tall"].media, "(width >= 640px) and (width < 900px) and (height >= 920px)");
-  assert.equal(recipes.wide.media, "(width >= 900px) and (width < 1180px) and (height < 920px)");
-  assert.equal(recipes["wide-tall"].media, "(width >= 900px) and (width < 1180px) and (height >= 920px)");
-  assert.equal(recipes.poster.media, "(width >= 1180px) and (height < 920px)");
-  assert.equal(recipes["poster-tall"].media, "(width >= 1180px) and (height >= 920px)");
+  assert.equal(recipes.mobile.media, "(width < 640px) and (height < 1020px)");
+  assert.equal(recipes["mobile-tall"].media, "(width < 640px) and (height >= 1020px)");
+  assert.equal(recipes.spread.media, "(width >= 640px) and (width < 900px) and (height < 1020px)");
+  assert.equal(recipes["spread-tall"].media, "(width >= 640px) and (width < 900px) and (height >= 1020px)");
+  assert.equal(recipes.wide.media, "(width >= 900px) and (width < 1180px) and (height < 1020px)");
+  assert.equal(recipes["wide-tall"].media, "(width >= 900px) and (width < 1180px) and (height >= 1020px)");
+  assert.equal(recipes.poster.media, "(width >= 1180px) and (height < 1020px)");
+  assert.equal(recipes["poster-tall"].media, "(width >= 1180px) and (height >= 1020px)");
   assert.equal(recipeForWidth(393), "mobile");
   assert.equal(recipeForWidth(640), "spread");
   assert.equal(recipeForWidth(900), "wide");
   assert.equal(recipeForWidth(1180), "poster");
-  assert.equal(recipeForViewport(430, 932), "mobile-tall");
+  assert.equal(recipeForViewport(440, 956), "mobile");
+  assert.equal(recipeForViewport(430, 1020), "mobile-tall");
   assert.equal(recipeForViewport(757, 1200), "spread-tall");
-  assert.equal(recipeForViewport(1024, 960), "wide-tall");
+  assert.equal(recipeForViewport(1024, 1040), "wide-tall");
   assert.equal(recipeForViewport(1920, 1080), "poster-tall");
   assert.equal(recipeForViewport(1440, 900), "poster");
 });

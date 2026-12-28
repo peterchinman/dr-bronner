@@ -1,5 +1,5 @@
 ---
-tags: [wing]
+tags: [wing, story-lead]
 title: Words
 group: cantle-saddle-sotol-feed
 ---

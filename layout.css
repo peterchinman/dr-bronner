@@ -67,6 +67,7 @@
 html.is-loading .label {
   opacity: 0;
   pointer-events: none;
+  overflow: clip;
 }
 
 html.is-morphing .label {
