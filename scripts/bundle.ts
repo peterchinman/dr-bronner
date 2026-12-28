@@ -2,13 +2,28 @@
 import * as esbuild from "esbuild";
 import { join } from "node:path";
 import { ROOT } from "./compile.ts";
+import { pretextPatch } from "./pretext-patch.ts";
 
 const PRETEXT_NOTICE = "/* Bundles @chenglou/pretext (MIT); its license is in pretext.LICENSE beside this file. */";
 
-/** Output path (without extension) to entry module. index.html loads js/composition.js. */
+/** Output path (without extension) to entry module. index.html loads js/main.js. */
 const pageEntries = {
-  "js/composition": join(ROOT, "src/composition.ts"),
+  "js/main": join(ROOT, "src/main.ts"),
 };
+
+const bootEntry = join(ROOT, "src/boot.ts");
+
+function bootOptions(extra: esbuild.BuildOptions): esbuild.BuildOptions {
+  return {
+    entryPoints: { "js/boot": bootEntry },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: ["es2022"],
+    logLevel: "warning",
+    ...extra,
+  };
+}
 
 function options(extra: esbuild.BuildOptions): esbuild.BuildOptions {
   return {
@@ -18,6 +33,7 @@ function options(extra: esbuild.BuildOptions): esbuild.BuildOptions {
     target: ["es2022"],
     banner: { js: PRETEXT_NOTICE },
     logLevel: "warning",
+    plugins: [pretextPatch],
     ...extra,
   };
 }
@@ -34,23 +50,58 @@ export interface DevBundler {
 export async function createDevBundler(): Promise<DevBundler> {
   const outdir = join(ROOT, ".dev-bundle");
   const context = await esbuild.context(options({
-    entryPoints: { ...pageEntries, "tests/browser-fit": join(ROOT, "tests/browser-fit.ts") },
+    entryPoints: {
+      ...pageEntries,
+      "js/studio": join(ROOT, "src/studio/main.ts"),
+      "js/audit": join(ROOT, "src/audit.ts"),
+      "js/site": join(ROOT, "src/site.ts"),
+      "js/region": join(ROOT, "src/region.ts"),
+      "js/collection": join(ROOT, "src/collection.ts"),
+      "js/fit-geometry": join(ROOT, "src/fit-geometry.ts"),
+      "js/fit-rules": join(ROOT, "src/fit-rules.ts"),
+      "tests/browser-fit": join(ROOT, "tests/browser-fit.ts"),
+    },
     outdir,
     splitting: true,
     chunkNames: "js/[name]-[hash]",
     sourcemap: "inline",
     write: false,
   }));
+  const bootContext = await esbuild.context(bootOptions({ outdir, sourcemap: "inline", write: false }));
   return {
     async build() {
-      const result = await context.rebuild();
-      return new Map((result.outputFiles ?? []).map(file => [file.path.slice(outdir.length).replaceAll("\\", "/"), file.text]));
+      const [mainResult, bootResult] = await Promise.all([context.rebuild(), bootContext.rebuild()]);
+      const files = [...(mainResult.outputFiles ?? []), ...(bootResult.outputFiles ?? [])];
+      return new Map(files.map(file => [file.path.slice(outdir.length).replaceAll("\\", "/"), file.text]));
     },
-    dispose: () => context.dispose(),
+    dispose: () => Promise.all([context.dispose(), bootContext.dispose()]).then(() => undefined),
   };
 }
 
-/** Write the page bundle and its source map under dist/js. */
+/** Write the minified page bundles and bundled CSS under dist/. */
 export async function writeBrowserBundle(dist: string): Promise<void> {
-  await esbuild.build(options({ entryPoints: pageEntries, outdir: dist, sourcemap: true, write: true }));
+  await Promise.all([
+    esbuild.build(options({ entryPoints: pageEntries, outdir: dist, minify: true, sourcemap: true, write: true })),
+    esbuild.build(bootOptions({ outdir: dist, minify: true, sourcemap: true, write: true })),
+  ]);
+}
+
+/** Bundle styles.css and all its @import sheets (including generated regions.css) into one minified dist/styles.css. */
+export async function writeStylesBundle(dist: string, regionsCss: string): Promise<void> {
+  const inlineRegions: esbuild.Plugin = {
+    name: "inline-regions-css",
+    setup(build) {
+      build.onResolve({ filter: /^\.\/regions\.css$/ }, () => ({ path: "regions.css", namespace: "generated" }));
+      build.onLoad({ filter: /.*/, namespace: "generated" }, () => ({ contents: regionsCss, loader: "css", resolveDir: ROOT }));
+    },
+  };
+  await esbuild.build({
+    entryPoints: [join(ROOT, "styles.css")],
+    outfile: join(dist, "styles.css"),
+    bundle: true,
+    minify: true,
+    external: ["./fonts/*", "fonts/*"],
+    plugins: [inlineRegions],
+    logLevel: "warning",
+  });
 }

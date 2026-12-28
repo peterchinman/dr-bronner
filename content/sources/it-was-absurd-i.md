@@ -1,0 +1,5 @@
+---
+tags: [wing]
+title: Gig Review
+---
+It was absurd. I got there, three hours on the train, and it was these sprawling beautiful grounds that I had to wander around for 10 minutes to find where I was supposed to be. It became immediately apparent that the one woman I'd been in contact with, S****, with whom I had signed the contract, knew absolutely nothing, and was just subcontracting out the poet work that she had originally been hired for? She was like 20 years old and had hired three poets and had told us that the event was a 21st birthday party, and she she put out her business cards out at each of our poet-stations, as if we were representatives of her. Then the event company actually showed up and told us it was in fact an event for a group called Tiger 21 (a sort of social group / pyramid scheme / investment club for people with >$10MM in liquid investable assets, with $30,000 in annual dues) and they said to remove the business cards. Then they told one of the poets (whom S**** had hired) that she had to leave because she had dyed hair? Wrote maybe a total of 10 poems all night. Rich people don’t need or want poems. Very strange.

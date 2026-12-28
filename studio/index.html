@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dr. Bronner Content Studio</title>
+    <link rel="preload" href="/fonts/oswald-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/typography.css" />
+    <link rel="stylesheet" href="/studio/studio.css" />
+    <script type="module" src="/js/studio.js"></script>
+  </head>
+  <body>
+    <div id="studio-app" class="studio-shell">
+      <header class="studio-header">
+        <div class="studio-header__brand">
+          <div class="studio-brand__mark" aria-hidden="true"></div>
+          <div class="studio-brand__text">
+            <h1 class="studio-brand__title">Dr. Bronner Content Studio</h1>
+            <div id="coverage-summary" class="studio-coverage-pill" aria-live="polite">
+              <span class="studio-coverage-pill__dot" data-tone="neutral"></span>
+              <span class="studio-coverage-pill__label">Preparing live layout scan…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-mode-switch" role="tablist" aria-label="Studio workspace mode">
+          <button type="button" role="tab" id="mode-btn-sections" class="studio-mode-switch__btn is-active" data-studio-mode="sections" aria-selected="true">
+            By Section
+          </button>
+          <button type="button" role="tab" id="mode-btn-snippets" class="studio-mode-switch__btn" data-studio-mode="snippets" aria-selected="false">
+            Snippets <span id="mode-snippets-count" class="studio-mode-switch__count">0</span>
+          </button>
+        </div>
+
+        <nav id="recipe-switcher" class="studio-recipe-bar" aria-label="Layout recipe blueprint">
+          <!-- Populated dynamically from site.recipes -->
+        </nav>
+
+        <div class="studio-header__actions">
+          <button id="rescan-btn" type="button" class="studio-btn studio-btn--secondary">
+            Re-scan Layout
+          </button>
+          <a href="/?mode=sources" target="_blank" rel="noopener" class="studio-btn studio-btn--ghost">
+            Open Live Site <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </header>
+
+      <div id="scan-progress" class="studio-scan-bar" hidden>
+        <div class="studio-scan-bar__track">
+          <div id="scan-progress-fill" class="studio-scan-bar__fill"></div>
+        </div>
+        <div id="scan-progress-text" class="studio-scan-bar__text">Scanning live viewports…</div>
+      </div>
+
+      <main id="workspace-sections" class="studio-workspace">
+        <!-- LEFT COLUMN: Interactive Blueprint + Section Navigator -->
+        <aside class="studio-pane studio-pane--nav" aria-label="Layout blueprint and sections">
+          <section class="studio-card studio-blueprint-card">
+            <div class="studio-card__head">
+              <div>
+                <h2 class="studio-card__title">Layout Blueprint</h2>
+                <p id="blueprint-subtitle" class="studio-card__sub">Click any box to inspect or draft copy</p>
+              </div>
+              <div class="studio-legend" aria-label="Coverage legend">
+                <span class="studio-legend__item"><i data-tone="covered"></i>OK</span>
+                <span class="studio-legend__item"><i data-tone="partial"></i>Partial</span>
+                <span class="studio-legend__item"><i data-tone="missing"></i>Needs</span>
+              </div>
+            </div>
+            <div id="blueprint-host" class="studio-blueprint-host"></div>
+          </section>
+
+          <section class="studio-card studio-pools-card">
+            <div class="studio-card__head">
+              <div>
+                <h2 class="studio-card__title">Content Sections</h2>
+                <p id="pools-subtitle" class="studio-card__sub">Derived live from site layout</p>
+              </div>
+              <div class="studio-segmented" role="group" aria-label="Filter sections">
+                <button type="button" class="studio-segmented__btn is-active" data-pool-filter="all">All</button>
+                <button type="button" class="studio-segmented__btn" data-pool-filter="outstanding">Needs Copy</button>
+              </div>
+            </div>
+            <div id="pool-list" class="studio-pool-list"></div>
+          </section>
+        </aside>
+
+        <!-- CENTER COLUMN: Selected Section Audit & Authored Sources -->
+        <section class="studio-pane studio-pane--audit" aria-label="Section coverage and sources">
+          <div id="section-header" class="studio-section-hero"></div>
+
+          <section class="studio-block">
+            <div class="studio-block__head">
+              <h2 class="studio-block__title">Outstanding Length Targets</h2>
+              <span id="targets-count" class="studio-mono-badge"></span>
+            </div>
+            <div id="targets-list" class="studio-targets-list"></div>
+          </section>
+
+          <section class="studio-block">
+            <div class="studio-block__head">
+              <h2 class="studio-block__title">Authored Sources <code class="studio-inline-code">content/sources/</code></h2>
+              <button id="new-draft-btn" type="button" class="studio-btn studio-btn--small studio-btn--secondary">
+                + New Draft
+              </button>
+            </div>
+            <div id="sources-feedback" class="studio-form-feedback" hidden></div>
+            <div id="sources-list" class="studio-sources-list"></div>
+          </section>
+        </section>
+
+        <!-- RIGHT COLUMN: Live Measurement & Drafting Workbench -->
+        <section class="studio-pane studio-pane--workbench" aria-label="Live drafting workbench">
+          <div class="studio-workbench__head">
+            <div>
+              <div class="studio-workbench__eyebrow" id="draft-mode-label">NEW DRAFT</div>
+              <h2 class="studio-workbench__title" id="workbench-title">Drafting Workbench</h2>
+            </div>
+            <div class="studio-workbench__head-actions">
+              <button id="reset-draft-btn" type="button" class="studio-btn studio-btn--small studio-btn--ghost">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div id="coaching-banner" class="studio-coaching" data-tone="neutral" aria-live="polite">
+            <div class="studio-coaching__headline">Start typing or pick an outstanding target</div>
+            <div class="studio-coaching__detail">Live Pretext measurement evaluates every audited viewport in under 20ms.</div>
+          </div>
+
+          <!-- Live Visual Slot Preview -->
+          <section class="studio-card studio-preview-card">
+            <div class="studio-preview-card__bar">
+              <label class="studio-preview-select-wrap">
+                <span class="studio-micro-label">Preview Slot</span>
+                <select id="preview-slot-select" class="studio-select"></select>
+              </label>
+              <button id="preview-rotate-btn" type="button" class="studio-btn studio-btn--tiny studio-btn--ghost" hidden>
+                Flip Horizontal
+              </button>
+            </div>
+            <div id="preview-stage" class="studio-preview-stage"></div>
+          </section>
+
+          <!-- Primary Draft Form -->
+          <form id="draft-form" class="studio-form" autocomplete="off">
+            <div class="studio-form__row studio-form__row--two">
+              <label class="studio-field">
+                <span class="studio-field__label">File Slug <code class="studio-inline-code">content/sources/&lt;id&gt;.md</code></span>
+                <input id="draft-id" type="text" class="studio-input studio-input--mono" placeholder="my-ribbon-text" spellcheck="false" />
+              </label>
+              <label class="studio-field">
+                <span class="studio-field__label">Tags <span class="studio-field__hint">(comma-separated)</span></span>
+                <input id="draft-tags" type="text" class="studio-input studio-input--mono" placeholder="ribbon" spellcheck="false" />
+              </label>
+            </div>
+
+            <div class="studio-form__row studio-form__row--two">
+              <label class="studio-field">
+                <span class="studio-field__label">Version Group <span class="studio-field__hint">(optional <code>group:</code> — shows 1 version at a time)</span></span>
+                <input id="draft-group" type="text" class="studio-input studio-input--mono" list="studio-groups-datalist" placeholder="Same slug as original text" spellcheck="false" />
+              </label>
+              <label class="studio-field">
+                <span class="studio-field__label">Editorial Note <span class="studio-field__hint">(optional)</span></span>
+                <input id="draft-note" type="text" class="studio-input" placeholder="e.g., Short variant for narrow columns" />
+              </label>
+            </div>
+
+            <div id="destinations-bar" class="studio-dest-bar" hidden></div>
+
+            <!-- Paired Heading Title (auto-shown for sections with titleOf headings, saved in the same .md file) -->
+            <div id="draft-title-group" class="studio-title-group" hidden>
+              <label class="studio-field">
+                <div class="studio-field__label-row">
+                  <span class="studio-field__label" id="draft-title-label">Heading Title <span class="studio-field__hint">(front matter <code>title:</code>)</span></span>
+                  <span id="draft-title-metrics" class="studio-metrics-readout">0 chars</span>
+                </div>
+                <input id="draft-title" type="text" class="studio-input" placeholder="e.g., Reuse! Refill! Reduce!" />
+              </label>
+              <div id="draft-title-meter" class="studio-width-meter" hidden></div>
+            </div>
+
+            <label class="studio-field">
+              <div class="studio-field__label-row">
+                <span class="studio-field__label" id="draft-body-label">Copy</span>
+                <span id="draft-metrics" class="studio-metrics-readout">0 chars · 0 words</span>
+              </div>
+              <textarea id="draft-body" class="studio-textarea" rows="5" placeholder="Write real copy here — measured live with Oswald + Pretext…"></textarea>
+            </label>
+
+            <div id="form-feedback" class="studio-feedback" hidden role="alert"></div>
+
+            <div class="studio-form__actions">
+              <button id="save-btn" type="submit" class="studio-btn studio-btn--primary">
+                Save to content/sources/
+              </button>
+              <span id="save-status" class="studio-save-status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <!-- Per-Viewport Fit Matrix -->
+          <section class="studio-card studio-matrix-card">
+            <div class="studio-card__head">
+              <div>
+                <h3 class="studio-card__title">Viewport Fit Matrix</h3>
+                <p id="matrix-subtitle" class="studio-card__sub">Click any row to inspect it in the preview above</p>
+              </div>
+              <span id="matrix-summary" class="studio-mono-badge"></span>
+            </div>
+            <div class="studio-matrix-wrap">
+              <table class="studio-matrix">
+                <thead>
+                  <tr>
+                    <th>Viewport</th>
+                    <th>Section</th>
+                    <th class="num">Fill</th>
+                    <th class="num">Lines</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="matrix-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+
+      <!-- SNIPPET-FOCUSED MODE -->
+      <main id="workspace-snippets" class="studio-workspace studio-workspace--snippets" hidden>
+        <!-- LEFT PANE: All Authored Snippets Library -->
+        <aside class="studio-pane studio-pane--nav" aria-label="All authored snippets">
+          <section class="studio-card studio-pools-card">
+            <div class="studio-card__head">
+              <div>
+                <h2 class="studio-card__title">All Snippets</h2>
+                <p id="snippet-library-sub" class="studio-card__sub">Every text in content/sources/</p>
+              </div>
+              <button id="snippet-new-btn" type="button" class="studio-btn studio-btn--small studio-btn--primary">
+                + New Snippet
+              </button>
+            </div>
+            <div class="studio-snippet-controls">
+              <input id="snippet-search" type="search" class="studio-input" placeholder="Search text, slug, or section…" autocomplete="off" />
+              <div class="studio-snippet-controls__row">
+                <div class="studio-segmented" role="group" aria-label="Filter snippets">
+                  <button type="button" class="studio-segmented__btn is-active" data-snippet-filter="all">All</button>
+                  <button type="button" class="studio-segmented__btn" data-snippet-filter="unused">Unused</button>
+                  <button type="button" class="studio-segmented__btn" data-snippet-filter="multi">Multi</button>
+                  <button type="button" class="studio-segmented__btn" data-snippet-filter="versions">Versions</button>
+                </div>
+                <select id="snippet-sort" class="studio-select studio-select--compact" aria-label="Sort snippets">
+                  <option value="length-asc">Shortest first</option>
+                  <option value="length-desc">Longest first</option>
+                  <option value="used-desc">Most used</option>
+                  <option value="alpha">A–Z</option>
+                </select>
+              </div>
+            </div>
+            <div id="snippet-list" class="studio-pool-list"></div>
+          </section>
+        </aside>
+
+        <!-- CENTER PANE: Snippet Composer & Live Preview -->
+        <section class="studio-pane studio-pane--workbench" aria-label="Snippet editor and live preview">
+          <div class="studio-workbench__head">
+            <div>
+              <div id="snippet-mode-label" class="studio-workbench__eyebrow">New Snippet</div>
+              <h2 id="snippet-editor-title" class="studio-workbench__title">Paste or Write Any Text</h2>
+            </div>
+            <div class="studio-workbench__tools">
+              <button id="snippet-new-version-btn" type="button" class="studio-btn studio-btn--small studio-btn--secondary" hidden>
+                + New Version
+              </button>
+              <button id="snippet-delete-btn" type="button" class="studio-btn studio-btn--small studio-btn--danger" hidden>
+                Delete
+              </button>
+              <button id="snippet-clear-btn" type="button" class="studio-btn studio-btn--small studio-btn--ghost">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div id="snippet-versions-bar" class="studio-versions-bar" hidden></div>
+
+          <div id="snippet-impact-banner" class="studio-coaching" data-tone="neutral" aria-live="polite">
+            <div class="studio-coaching__headline">Write or paste a snippet to see every section it fits</div>
+            <div class="studio-coaching__meta">Check any matching sections on the right to allow this snippet to occupy them.</div>
+          </div>
+
+          <form id="snippet-form" class="studio-form" novalidate>
+            <label class="studio-field">
+              <div class="studio-field__label-row">
+                <span class="studio-field__label">Title <span class="studio-field__hint">(optional — pairs heading with body for wing sections)</span></span>
+                <span id="snippet-title-metrics" class="studio-metrics-readout">Optional</span>
+              </div>
+              <input id="snippet-title" type="text" class="studio-input" placeholder="Optional wing heading, e.g. Material Craft & Form" />
+            </label>
+
+            <label class="studio-field">
+              <div class="studio-field__label-row">
+                <span class="studio-field__label">Snippet Text</span>
+                <span id="snippet-metrics" class="studio-metrics-readout">0 chars · 0 words</span>
+              </div>
+              <textarea id="snippet-body" class="studio-textarea" rows="5" placeholder="Write or paste a poem line, ribbon slogan, wing passage, or excerpt — live Pretext measurement checks every section on your site…"></textarea>
+            </label>
+
+            <div id="snippet-destinations-bar" class="studio-destinations" hidden></div>
+
+            <div class="studio-form__row studio-form__row--two">
+              <label class="studio-field">
+                <span class="studio-field__label">File Slug <code class="studio-inline-code">content/sources/&lt;id&gt;.md</code></span>
+                <input id="snippet-id" type="text" class="studio-input studio-input--mono" placeholder="my-snippet" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="studio-field">
+                <span class="studio-field__label">Version Group <span class="studio-field__hint">(1 version shown at once)</span></span>
+                <input id="snippet-group" type="text" class="studio-input studio-input--mono" list="studio-groups-datalist" placeholder="Optional — link to same text" autocomplete="off" spellcheck="false" />
+              </label>
+            </div>
+
+            <label class="studio-field">
+              <span class="studio-field__label">Editorial Note <span class="studio-muted">(optional)</span></span>
+              <input id="snippet-note" type="text" class="studio-input" placeholder="Context or source note…" />
+            </label>
+
+            <div id="snippet-selected-tags" class="studio-selected-tags"></div>
+            <div id="snippet-feedback" class="studio-feedback" hidden role="alert"></div>
+
+            <div class="studio-form__actions">
+              <button id="snippet-save-btn" type="submit" class="studio-btn studio-btn--primary">
+                Save Snippet to content/sources/
+              </button>
+              <span id="snippet-save-status" class="studio-save-status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <!-- Live Oswald Preview for Currently Inspected Section -->
+          <section class="studio-card studio-preview-card">
+            <div class="studio-preview-card__head">
+              <div class="studio-preview-card__slot">
+                <label for="snippet-preview-slot-select" class="studio-field__label">Preview In Section</label>
+                <select id="snippet-preview-slot-select" class="studio-select"></select>
+              </div>
+              <button id="snippet-preview-rotate-btn" type="button" class="studio-btn studio-btn--small studio-btn--secondary" hidden>
+                Flip Horizontal
+              </button>
+            </div>
+            <div id="snippet-preview-stage" class="studio-preview-stage"></div>
+          </section>
+        </section>
+
+        <!-- RIGHT PANE: Poster-Tall Layout Map + Cross-Site Section Compatibility -->
+        <section class="studio-pane studio-pane--audit" aria-label="Compatible sections across the site">
+          <section class="studio-card studio-blueprint-card studio-snippet-blueprint">
+            <div class="studio-card__head">
+              <div>
+                <h2 class="studio-card__title">Layout Map · Poster Tall</h2>
+                <p id="snippet-blueprint-subtitle" class="studio-card__sub">All sections on the page · click any box to inspect</p>
+              </div>
+              <div class="studio-legend" aria-label="Fit legend">
+                <span class="studio-legend__item"><i class="dot" data-tone="covered"></i>Fits</span>
+                <span class="studio-legend__item"><i class="dot" data-tone="partial"></i>Close</span>
+              </div>
+            </div>
+            <div id="snippet-blueprint-host" class="studio-blueprint-host"></div>
+          </section>
+
+          <div class="studio-block__head">
+            <div>
+              <h2 class="studio-block__title">Where This Snippet Fits</h2>
+              <p id="snippet-matches-sub" class="studio-card__sub">Check sections to allow this snippet there · click a row to preview</p>
+            </div>
+          </div>
+          <div class="studio-match-toolbar">
+            <button id="snippet-select-gaps-btn" type="button" class="studio-btn studio-btn--small studio-btn--primary">
+              Select Gap-Closing Sections
+            </button>
+            <button id="snippet-clear-tags-btn" type="button" class="studio-btn studio-btn--small studio-btn--ghost">
+              Uncheck All
+            </button>
+            <span id="snippet-allowed-count" class="studio-mono-badge">0 allowed</span>
+          </div>
+          <div id="snippet-matches-list" class="studio-matches-list"></div>
+        </section>
+      </main>
+    </div>
+
+    <datalist id="studio-groups-datalist"></datalist>
+
+    <!-- Offscreen live iframe used to measure exact settled CSS Grid + Pretext geometry across viewports -->
+    <div class="studio-probe-stage" aria-hidden="true">
+      <iframe id="audit-iframe" class="studio-probe-iframe" title="Layout Audit Probe"></iframe>
+    </div>
+  </body>
+</html>

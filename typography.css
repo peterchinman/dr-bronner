@@ -1,3 +1,23 @@
+/* Self-hosted Oswald variable woff2 (weights 400-600) — eliminates external
+   Google Fonts roundtrips while covering Latin, curly punctuation, and Latin-ext. */
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./fonts/oswald-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./fonts/oswald-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* Typography foundation, transcribed from Figma frame 2018:608.
    Tokens hold values; role classes compose them into reusable text styles.
    Roles are independent of HTML heading levels and component placement. */
@@ -6,11 +26,18 @@
   --font-weight-regular: 400;
   --font-weight-semibold: 600;
 
+  --font-size-2xs: 12.25px;
+  --font-size-xs: 12.25px;
   --font-size-sm: 13px;
-  --font-size-xs: 12px;
   --font-size-md: 16px;
+  --font-size-lead: 20px;
   --font-size-lg: 26px;
-  --font-size-xl: 40px;
+  --font-size-xl: 30px;
+  --font-size-2xl: 82px;
+
+  /* One composition scale, bounded around each layout's reference viewport. */
+  --text-scale-min: 0.9;
+  --text-scale-max: 1.1;
 
   --leading-solid: 1;
   --leading-compact: 1.25;
@@ -26,12 +53,15 @@
 }
 
 .text-display,
+.text-billboard,
+.text-lead,
 .text-title,
 .text-label,
 .text-body,
 .text-caption,
 .text-shout,
-.text-note {
+.text-note,
+.text-wing {
   font-family: var(--font-condensed);
   font-style: normal;
   font-synthesis: none;
@@ -39,22 +69,34 @@
 
 /* Large, prominent text. */
 .text-display {
-  font-size: var(--font-size-xl);
+  font-size: calc(var(--font-size-xl) * var(--text-scale, 1));
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-solid);
   letter-spacing: var(--tracking-open);
   text-transform: uppercase;
 }
 
-/* An explicit fluid baseline for the name. Fine fitting remains bounded
-   around this size; the fitter is not responsible for responsive scaling. */
-.text-display--fluid {
-  font-size: var(--display-size, clamp(28px, 13.6cqi, 72px));
+/* Giant single-line display shout for tall viewports (inspired by Figma 2091:106 DUMBBELL!). */
+.text-billboard {
+  font-size: calc(var(--font-size-2xl) * var(--text-scale, 1));
+  font-weight: var(--font-weight-semibold);
+  line-height: 0.92;
+  letter-spacing: var(--tracking-tight);
+  text-transform: uppercase;
+}
+
+/* Larger uppercase proclamation band splitting the bottom section on tall viewports. */
+.text-lead {
+  font-size: calc(var(--font-size-lead) * var(--text-scale, 1));
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-compact);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
 }
 
 /* Secondary titles, whether linked or plain text. */
 .text-title {
-  font-size: var(--font-size-lg);
+  font-size: calc(var(--font-size-lg) * var(--text-scale, 1));
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-solid);
   letter-spacing: var(--tracking-open);
@@ -66,7 +108,7 @@
    text-label text-label--wide text-label--solid -> wider tracking, solid leading
    Solid leading changes line height; it does not prevent wrapping. */
 .text-label {
-  font-size: var(--font-size-md);
+  font-size: calc(var(--font-size-md) * var(--text-scale, 1));
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-normal);
   letter-spacing: var(--tracking-open);
@@ -83,7 +125,7 @@
 
 /* Running text, with a denser variant for compact passages. */
 .text-body {
-  font-size: var(--font-size-md);
+  font-size: calc(var(--font-size-md) * var(--text-scale, 1));
   font-weight: var(--font-weight-regular);
   line-height: var(--leading-normal);
   letter-spacing: var(--tracking-normal);
@@ -97,7 +139,7 @@
 
 /* Small supporting text; orientation and placement belong to components. */
 .text-caption {
-  font-size: var(--font-size-sm);
+  font-size: calc(var(--font-size-sm) * var(--text-scale, 1));
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-solid);
   letter-spacing: var(--tracking-extra-wide);
@@ -107,7 +149,7 @@
 /* Short calls and small passages from Figma 2073:2. Orientation belongs to
    the layout, so either role can be reused in horizontal or vertical regions. */
 .text-shout {
-  font-size: var(--font-size-sm);
+  font-size: calc(var(--font-size-sm) * var(--text-scale, 1));
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-solid);
   letter-spacing: var(--tracking-shout);
@@ -115,10 +157,19 @@
 }
 
 .text-note {
-  font-size: var(--font-size-xs);
+  font-size: calc(var(--font-size-xs) * var(--text-scale, 1));
   font-weight: var(--font-weight-regular);
   line-height: var(--leading-normal);
   letter-spacing: var(--tracking-note);
+  text-transform: none;
+}
+
+/* Dense outer-wing micro-copy from Figma 2054:242 (2091:87 / 2091:91). */
+.text-wing {
+  font-size: calc(var(--font-size-2xs) * var(--text-scale, 1));
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-compact);
+  letter-spacing: var(--tracking-tight);
   text-transform: none;
 }
 

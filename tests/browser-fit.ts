@@ -1,44 +1,62 @@
 // Executed in the real page by scripts/check-layout.ts, bundled by the dev
 // server together with the page so both share one copy of every module.
-import { walkLineRanges } from "@chenglou/pretext";
-import { measureText, measurementStats, preparedText, resetTextMeasurements, transformText } from "../src/text-measure.ts";
-import type { MeasurementStats } from "../src/text-measure.ts";
-import { applyFit, createProbe, createRegion, fitRegion, LINE_ATTRIBUTE, overflowsRegion } from "../src/text-fit.ts";
-import type { Measurement } from "../src/text-fit.ts";
-import { fitProfiles } from "../src/fit-rules.ts";
-import type { RegionReport } from "../src/composition.ts";
-
-type FittedReport = Extract<RegionReport, { status: "filled" | "underfilled" }>;
+// Each case is independent: it builds its own fixtures, which the harness
+// removes afterwards, and a failing case does not stop the others.
+import { materializeLineRange, walkLineRanges } from "@chenglou/pretext";
+import { createMeasurer, transformText } from "../src/text-measure.ts";
+import type { Measurer, MeasurementStats } from "../src/text-measure.ts";
+import { createColumn, createRegion, fitRegion, LINE_ATTRIBUTE, readColumnInput, readFitInput } from "../src/region.ts";
+import { fitColumn } from "../src/column-search.ts";
+import { applyFit, overflowsRegion, showPassage } from "../src/render.ts";
+import { containedSource, fitCandidates } from "../src/fit-search.ts";
+import { fitProfiles, justificationRules } from "../src/fit-rules.ts";
 import { lineNaturalWidth } from "../src/line-breaks.ts";
 import { loadCollection } from "../src/content.ts";
-import { sourceText } from "../src/collection.ts";
+import { regionPool, sourceText } from "../src/collection.ts";
+import type { Collection, Source } from "../src/collection.ts";
+import type { CompositionReport, FitReport, LabelComposition, RegionReport } from "../src/composition.ts";
 
 export interface FittingReport {
+  passed: string[];
+  failures: { name: string; error: string }[];
   corpusCases: number;
-  fallbackCases: number;
+  breakpointCases: number;
+  breakpointReplacements: number;
+  /** Largest difference between Pretext's predicted greedy lines and the browser's. */
   maxAcceptedWidthError: number;
-  maxFallbackWidthError: number;
   /** Largest difference between the breaker's line widths and Pretext's own greedy lines. */
   maxArithmeticError: number;
   /** Largest difference between a justified line's painted width and its measure on the page. */
   maxJustifiedWidthError: number;
   optimizedLines: number;
   uncachedPreparationMs: number;
-  warmMedianMs: Record<Measurement, number>;
+  warmMedianMs: number;
   cache: MeasurementStats;
 }
 
-interface CorpusRow {
-  width: number;
-  tracking: number;
-  maxWidthError: number;
-  differs: boolean;
-  engine: Measurement;
+type Metrics = Pick<FittingReport, "corpusCases" | "breakpointCases" | "breakpointReplacements"
+  | "maxAcceptedWidthError" | "maxArithmeticError" | "maxJustifiedWidthError" | "optimizedLines">;
+
+interface Context {
+  composition: LabelComposition;
+  collection: Collection;
+  /** The fixtures' own measurer, so their measurements never touch the page's cache. */
+  measurer: Measurer;
+  /** The page's cold and warm compositions at 393px, measured before any case runs. */
+  first: CompositionReport;
+  warm: CompositionReport;
+  metrics: Metrics;
+  /** Append an element to the page for this case; the harness removes it afterwards. */
+  attach<T extends HTMLElement>(element: T): T;
 }
+
+type Case = readonly [name: string, run: (context: Context) => void | Promise<void>];
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
+
+const fitted = (report: RegionReport | undefined): report is FitReport => report !== undefined && report.status !== "no-fit";
 
 function naturalLines(element: Element): number[] {
   const range = document.createRange();
@@ -54,241 +72,366 @@ function naturalLines(element: Element): number[] {
   return lines.map(line => line.right - line.left);
 }
 
-export async function checkFitting(): Promise<FittingReport> {
-  const { labelComposition } = window;
-  resetTextMeasurements();
-  const first = labelComposition.refit();
-  const warm = labelComposition.refit();
-  check(first.mode === "canvas" && warm.mode === "canvas", "393px composition fits");
-  check(first.cache.misses > 0 && warm.cache.misses === first.cache.misses, "Warm refits reuse prepared text");
-  check(warm.cache.hits > first.cache.hits, "Prepared cache is used");
-  check(JSON.stringify(first.regions) === JSON.stringify(warm.regions), "Repeated fitting is stable");
-  const paragraphs = warm.regions.filter(region => ["intro", "topics", "features", "story"].includes(region.region));
-  // A randomly picked demo text can mismeasure under Pretext. That must surface
-  // as a stated fallback to the browser path, never as a silent DOM measurement.
-  check(paragraphs.length === 4 && paragraphs.every(region => region.status !== "no-fit" && (region.measurement === "pretext" || region.measurementFallback !== null)), "All four horizontal paragraphs use Pretext at 393px or fall back with a stated reason");
-  const predicted = paragraphs.filter((region): region is FittedReport => region.status !== "no-fit" && region.measurement === "pretext");
-  check(predicted.length >= 3, "Pretext predicts at least three of the four horizontal paragraphs at 393px");
-  check(predicted.every(region => region.prediction !== null && region.prediction.lines === region.prediction.actualLines), "Predicted line counts match browser line counts");
-  const singleLines = warm.regions.filter(region => ["name", "footer", "poetry-left", "poetry-right"].includes(region.region));
-  check(singleLines.length === 4 && singleLines.every(region => region.status !== "no-fit" && region.measurement === "pretext" && region.prediction?.lines === 1 && region.prediction.actualLines === 1), "Horizontal and vertical single lines use verified Pretext predictions");
-  check(paragraphs.every(region => region.status !== "no-fit" && (region.measurement !== "pretext" || region.spacing !== null)), "Every predicted justified paragraph uses optimal breaks");
+/** A region fixture: a host carrying data-fit and the given style, with one text leaf. */
+function regionFixture(context: Context, { name, css, text = "", mode, profile, className }: {
+  name: string; css: string; text?: string; mode?: "line"; profile?: string; className?: string;
+}, parent?: HTMLElement): { host: HTMLElement; leaf: HTMLElement } {
+  const host = document.createElement("div");
+  host.dataset.fit = name;
+  if (mode) host.dataset.fitMode = mode;
+  if (profile) host.dataset.fitProfile = profile;
+  if (className) host.className = className;
+  host.style.cssText = css;
+  const leaf = document.createElement("p");
+  leaf.dataset.fitText = "";
+  leaf.textContent = text;
+  host.append(leaf);
+  if (parent) parent.append(host);
+  else context.attach(host);
+  return { host, leaf };
+}
 
-  // The page paints exactly the chosen lines: one span per line, justified
-  // ones reaching the measure, and copying yields the plain passage.
-  let maxJustifiedWidthError = 0;
-  let optimizedLines = 0;
-  const collection = await loadCollection();
-  for (const report of paragraphs.filter(region => region.status !== "no-fit" && region.spacing !== null)) {
-    const element = document.querySelector<HTMLElement>(`[data-fit="${report.region}"]`);
-    const target = element?.querySelector<HTMLElement>("[data-fit-text]");
-    check(element && target && report.status !== "no-fit", `${report.region} is on the page`);
-    const spans = [...target.querySelectorAll<HTMLElement>(`[${LINE_ATTRIBUTE}]`)];
-    check(spans.length === report.lines, `${report.region} renders ${report.lines} line spans`);
-    const tops = new Set(spans.map(span => Math.round(span.getBoundingClientRect().top)));
-    check(tops.size === spans.length, `${report.region} puts each line span on its own line`);
-    for (const span of spans) {
-      const [width] = naturalLines(span);
-      const measure = span.getBoundingClientRect().width;
-      if (span.getAttribute(LINE_ATTRIBUTE) === "justify") maxJustifiedWidthError = Math.max(maxJustifiedWidthError, Math.abs((width ?? 0) - measure));
-      check((width ?? 0) <= measure + 0.1, `${report.region} line stays inside its measure`);
-      optimizedLines++;
+const sourceById = (collection: Collection, id: string): Source => {
+  const source = collection.sources.find(candidate => candidate.id === id);
+  check(source, `The source ${id} exists`);
+  return source;
+};
+
+const cases: Case[] = [
+  ["warm refits reuse prepared text and layouts and repeat the same composition", ({ first, warm }) => {
+    check(first.cache.misses > 0 && warm.cache.misses === first.cache.misses, "Warm refits reuse prepared text");
+    check(warm.cache.hits > first.cache.hits, "Prepared cache is used");
+    check(warm.cache.layoutHits > first.cache.layoutHits, "A refit at unchanged geometry reuses its paragraph searches");
+    check(JSON.stringify(first.regions) === JSON.stringify(warm.regions), "Repeated fitting is stable");
+  }],
+
+  ["the page's paragraphs and single lines take optimal breaks", ({ warm }) => {
+    const paragraphs = warm.regions.filter(region => ["intro", "topics", "features", "story"].includes(region.region));
+    check(paragraphs.length === 4 && paragraphs.every(region => fitted(region) && region.spacing !== null), "All four justified paragraphs use optimal Pretext breaks");
+    const singleLines = warm.regions.filter(region => ["name", "footer", "poetry-left", "poetry-right"].includes(region.region));
+    check(singleLines.length === 4 && singleLines.every(region => fitted(region) && region.lines === 1), "Horizontal and vertical single lines use Pretext");
+    const justifiedLines = singleLines.filter(region => region.region !== "name");
+    check(justifiedLines.every(region => fitted(region) && region.status === "filled" && region.fill >= 0.999 && region.spacing !== null), "Rails and footer use bounded Pretext justification");
+    check(warm.regions.every(region => !fitted(region) || Math.abs(Object.values(region.terms).reduce((sum, value) => sum + value, 0) - region.score) < 0.05),
+      "Each report's penalty terms add up to its score");
+  }],
+
+  ["the page paints exactly the chosen lines, and copying yields the plain passage", ({ warm, collection, metrics }) => {
+    for (const report of warm.regions.filter(region => ["intro", "topics", "features", "story"].includes(region.region))) {
+      check(fitted(report) && report.spacing, `${report.region} has optimal breaks`);
+      const target = document.querySelector<HTMLElement>(`[data-fit="${report.region}"] [data-fit-text]`);
+      check(target, `${report.region} is on the page`);
+      const spans = [...target.querySelectorAll<HTMLElement>(`[${LINE_ATTRIBUTE}]`)];
+      check(spans.length === report.lines, `${report.region} renders ${report.lines} line spans`);
+      const tops = new Set(spans.map(span => Math.round(span.getBoundingClientRect().top)));
+      check(tops.size === spans.length, `${report.region} puts each line span on its own line`);
+      for (const span of spans) {
+        const [width] = naturalLines(span);
+        const measure = span.getBoundingClientRect().width;
+        if (span.getAttribute(LINE_ATTRIBUTE) === "justify") metrics.maxJustifiedWidthError = Math.max(metrics.maxJustifiedWidthError, Math.abs((width ?? 0) - measure));
+        check((width ?? 0) <= measure + 0.1, `${report.region} line stays inside its measure`);
+        metrics.optimizedLines++;
+      }
+      check(spans.slice(-1).every(span => span.getAttribute(LINE_ATTRIBUTE) === "justify" || !span.textContent?.includes(" ")), `${report.region} justifies its last line`);
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = getSelection();
+      check(selection, "The page has a selection object");
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const copied = selection.toString();
+      selection.removeAllRanges();
+      // Chrome copies text as transformed by CSS, so an uppercase region copies in capitals.
+      const expected = transformText(sourceText(sourceById(collection, report.source)).replace(/­/g, ""), getComputedStyle(target).textTransform, "en");
+      check(copied === expected, `Copying ${report.region} yields the passage without line breaks, hyphens or soft hyphens (${JSON.stringify(copied.slice(0, 60))})`);
     }
-    check(spans.slice(-1).every(span => span.getAttribute(LINE_ATTRIBUTE) === "justify" || !span.textContent?.includes(" ")), `${report.region} justifies its last line`);
-    const source = collection.sources.find(candidate => candidate.id === report.source);
-    check(source, `${report.region} shows a compiled source`);
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selection = getSelection();
-    check(selection, "The page has a selection object");
-    selection.removeAllRanges();
-    selection.addRange(range);
-    const copied = selection.toString();
-    selection.removeAllRanges();
-    // Chrome copies text as transformed by CSS, so an uppercase region copies in capitals.
-    const expected = transformText(sourceText(source).replace(/\u00AD/g, ""), getComputedStyle(target).textTransform, "en");
-    check(copied === expected, `Copying ${report.region} yields the passage without line breaks, hyphens or soft hyphens (${JSON.stringify(copied.slice(0, 60))})`);
-  }
-  check(maxJustifiedWidthError <= 0.5, `Justified lines reach the measure (worst error ${maxJustifiedWidthError}px)`);
+    check(metrics.maxJustifiedWidthError <= 0.5, `Justified lines reach the measure (worst error ${metrics.maxJustifiedWidthError}px)`);
+  }],
 
-  // An independent DOM comparison exercises punctuation, transforms, tracking,
-  // long-word wrapping and fractional boxes rather than only the chosen copy.
-  const fixture = document.createElement("div");
-  fixture.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;contain:layout style paint;font:400 16px/20px "Oswald";font-synthesis:none;white-space:normal;text-align:start;text-wrap:wrap;overflow-wrap:break-word;';
-  fixture.dataset.fit = "corpus";
-  fixture.dataset.fitMeasure = "pretext";
-  fixture.dataset.fitProfile = "corpus";
-  fitProfiles.corpus = { scale: [1, 1], tracking: [0, 0], leading: [0, 0], minSize: 16 };
-  const corpusText = document.createElement("p");
-  corpusText.dataset.fitText = "";
-  fixture.append(corpusText);
-  const corpusProbe = createProbe();
-  document.body.append(fixture);
-  const corpus: CorpusRow[] = [];
-  let maxArithmeticError = 0;
-  try {
+  ["Pretext predicts the browser's greedy lines, and the breaker reproduces Pretext's arithmetic", context => {
+    // An independent DOM comparison exercises punctuation, transforms, tracking,
+    // long-word wrapping and fractional boxes rather than only the chosen copy.
+    const { measurer, metrics } = context;
+    const { host, leaf } = regionFixture(context, { name: "corpus",
+      css: 'position:fixed;top:0;left:0;visibility:hidden;contain:layout style paint;font:400 16px/20px "Oswald";font-synthesis:none;white-space:normal;text-align:start;text-wrap:wrap;overflow-wrap:break-word;' });
     for (const text of [
       "He’d sit with a sign: “ASK ME FOR A POEM”. More than 10,000 people.",
       "Language, body, cities, strangers, desire, physics, light, love.",
       "dis­tance dis­tance dis­tance dis­tance",
       "SupercalifragilisticexpialidociousAndAnotherLongWord",
+      "officiis affinity difficult office efficient fifty flowers ffi ff fi fl ffl",
+      "AVATAR To Wa Yo — punctuation and curly quotes: “affinity”.",
     ]) {
       for (const width of [111.375, 313, 373]) {
         for (const tracking of [-0.32, 0, 0.192]) {
-          corpusText.textContent = text;
-          fixture.style.width = `${width}px`;
-          fixture.style.letterSpacing = `${tracking}px`;
-          fixture.style.textTransform = text.startsWith("Language") ? "uppercase" : "none";
-          const style = getComputedStyle(fixture);
-          const predicted = measureText({ text, style, size: 16, tracking, width, language: "en" });
-          // The breaker's width arithmetic must reproduce Pretext's own lines,
-          // including tracking after the last grapheme and discretionary hyphens.
-          const prepared = preparedText({ text, style, size: 16, tracking, width, language: "en" });
-          walkLineRanges(prepared, width, line => {
-            if (line.start.graphemeIndex || line.end.graphemeIndex) return;
-            const skipped = (index: number): boolean => ["space", "soft-hyphen", "zero-width-break"].includes(prepared.kinds[index] ?? "");
-            let start = line.start.segmentIndex;
-            while (start < line.end.segmentIndex && skipped(start)) start++;
-            let end = line.end.segmentIndex;
-            const hyphenated = end > 0 && end < prepared.kinds.length && prepared.kinds[end - 1] === "soft-hyphen";
-            while (end > start && skipped(end - 1)) end--;
-            maxArithmeticError = Math.max(maxArithmeticError, Math.abs(lineNaturalWidth(prepared, start, end, hyphenated) - line.width));
-          });
-          const actual = naturalLines(corpusText);
-          const maxWidthError = Math.max(...actual) - predicted.inline;
-          const lastWidthError = (actual.at(-1) ?? 0) - predicted.lastLineWidth;
-          // Exercise the adapter too: every inaccurate prediction must take
-          // the browser path, including soft hyphens and broken long words.
-          fixture.style.height = `${actual.length * 20}px`;
-          const fit = fitRegion(createRegion(fixture), corpusProbe);
-          check(fit && fit.lines === actual.length, `Verified fit mismatch at ${width}px/${tracking}: ${text}`);
-          const differs = predicted.lines !== actual.length || Math.abs(maxWidthError) > 0.5 || Math.abs(lastWidthError) > 0.5;
-          if (differs) check(fit.measurement === "dom" && fit.measurementFallback, `Inaccurate prediction was trusted at ${width}px/${tracking}: ${text}`);
-          corpus.push({ width, tracking, maxWidthError, differs, engine: fit.measurement });
+          for (const size of [15.2, 16, 16.4, 16.8, 32]) {
+            host.style.fontSize = `${size}px`;
+            leaf.textContent = text;
+            host.style.width = `${width}px`;
+            host.style.letterSpacing = `${tracking}px`;
+            host.style.textTransform = text.startsWith("Language") ? "uppercase" : "none";
+            const style = getComputedStyle(host);
+            const request = { text, style, size, tracking, width, language: "en" };
+            const predicted = measurer.measureText(request);
+            // The breaker's width arithmetic must reproduce Pretext's own lines,
+            // including tracking after the last grapheme and discretionary hyphens.
+            const prepared = measurer.prepared(request);
+            walkLineRanges(prepared, width, line => {
+              if (line.start.graphemeIndex || line.end.graphemeIndex) return;
+              const skipped = (index: number): boolean => ["space", "soft-hyphen", "zero-width-break"].includes(prepared.kinds[index] ?? "");
+              let start = line.start.segmentIndex;
+              while (start < line.end.segmentIndex && skipped(start)) start++;
+              let end = line.end.segmentIndex;
+              const hyphenated = end > 0 && end < prepared.kinds.length && prepared.kinds[end - 1] === "soft-hyphen";
+              while (end > start && skipped(end - 1)) end--;
+              metrics.maxArithmeticError = Math.max(metrics.maxArithmeticError, Math.abs(lineNaturalWidth({ ...prepared, widthCorrection: undefined }, start, end, hyphenated) - line.width));
+            });
+            const actual = naturalLines(leaf);
+            const maxWidthError = Math.max(...actual) - predicted.inline;
+            const lastWidthError = (actual.at(-1) ?? 0) - predicted.lastLineWidth;
+            const differs = predicted.lines !== actual.length || Math.abs(maxWidthError) > 0.5 || Math.abs(lastWidthError) > 0.5;
+            if (differs) {
+              const ranges: { text: string; width: number }[] = [];
+              walkLineRanges(prepared, width, line => ranges.push(materializeLineRange(prepared, line)));
+              throw new Error(`Pretext geometry differs at ${width}px/${tracking}/${size}px: ${text}; predicted ${JSON.stringify(predicted)}, actual ${JSON.stringify(actual)}, ranges ${JSON.stringify(ranges)}`);
+            }
+            metrics.maxAcceptedWidthError = Math.max(metrics.maxAcceptedWidthError, Math.abs(maxWidthError));
+            metrics.corpusCases++;
+          }
         }
       }
     }
-  } finally {
-    fixture.remove();
-    corpusProbe.remove();
-    delete fitProfiles.corpus;
-  }
+    check(metrics.maxArithmeticError < 1e-6, `Breaker widths match Pretext's lines (worst difference ${metrics.maxArithmeticError}px)`);
+  }],
 
-  // The same paragraph measures and renders along either axis. Also exercise
-  // left-to-right column progression, beyond the current recipe's vertical-rl.
-  const sideways = document.createElement("div");
-  sideways.dataset.fit = "sideways";
-  sideways.dataset.fitMeasure = "pretext";
-  sideways.style.cssText = 'position:fixed;top:0;left:-2000px;width:140px;height:313px;font:400 16px/1.4 "Oswald";text-align:justify;text-orientation:sideways;';
-  const sidewaysText = document.createElement("p");
-  sidewaysText.dataset.fitText = "";
-  sidewaysText.textContent = "Poems and journals. Ceramic sculptures. A rhyme and meter library. A random word generator. Stories from eight years of writing poems for strangers in public.";
-  sideways.append(sidewaysText);
-  document.body.append(sideways);
-  const sidewaysProbe = createProbe();
-  try {
-    const region = createRegion(sideways);
+  ["a difficult width is covered by another passage at the same font size", context => {
+    // Exercise fractional measures and boxes taller than the copy.
+    const { collection, measurer, metrics } = context;
+    for (const [id, minWidth, maxWidth, height] of [
+      ["lorem-bio-260", 714.375, 784.375, 66],
+      ["lorem-features-300", 403.375, 449.375, 130],
+      ["lorem-excerpt-1200", 734.375, 750.375, 1800],
+    ] as const) {
+      const source = sourceById(collection, id);
+      const { host, leaf } = regionFixture(context, { name: "breakpoint-regression", text: sourceText(source),
+        css: `position:fixed;left:-2000px;top:0;height:${height}px;font:400 16px/1.4 "Oswald";text-align:justify;` });
+      const pool = collection.sources.filter(candidate => candidate.tags.some(tag => source.tags.includes(tag)));
+      const others = new Set(pool.filter(candidate => candidate.id !== id).map(candidate => candidate.id));
+      const region = createRegion(host, { sources: pool, defaultId: id });
+      for (let width = minWidth; width <= maxWidth; width += 0.5) {
+        host.style.width = `${width}px`;
+        let fit = fitRegion(region, measurer, { exclude: others });
+        if (!fit) { fit = fitRegion(region, measurer); metrics.breakpointReplacements++; }
+        check(fit?.layout, `${id} fits at ${width}px`);
+        check(fit.size === 16, `${id}: a difficult width cannot change the font size`);
+        applyFit(region, fit);
+        check(!overflowsRegion(region), `${id} renders inside ${width}px`);
+        const spans = [...leaf.querySelectorAll<HTMLElement>(`[${LINE_ATTRIBUTE}]`)];
+        check(spans.length === fit.lines, `${id} preserves the planned line count`);
+        for (const span of spans) {
+          const lines = naturalLines(span);
+          check(lines.length === 1, `${id}: a planned line must never wrap again`);
+          check(span.textContent?.includes(" ") || lines[0]! >= width * justificationRules.minLineFill, `${id}: no isolated word creates a spare line`);
+        }
+        check(fit.layout.spacing.maxGap <= justificationRules.maxGap, `${id}: every gap, including the last line, stays bounded`);
+        metrics.breakpointCases++;
+      }
+      host.remove();
+    }
+  }],
+
+  ["an overwide single line fails instead of shrinking", context => {
+    const { measurer } = context;
+    const { host, leaf } = regionFixture(context, { name: "fixed-size", mode: "line", text: "Lorem ipsum dolor sit amet.",
+      css: 'position:fixed;left:-2000px;height:30px;font:400 16px/20px "Oswald";' });
+    const minimum = measurer.measureSingleLine({ text: leaf.textContent ?? "", style: getComputedStyle(host), size: 16,
+      tracking: fitProfiles.body.tracking[0] * 16, width: Infinity, language: "en" }).inline;
+    const region = createRegion(host);
+    host.style.width = `${minimum * 0.98}px`;
+    check(fitRegion(region, measurer) === null, "An overwide line cannot shrink its font to fit");
+    host.style.width = `${minimum + 1}px`;
+    const fit = fitRegion(region, measurer);
+    check(fit?.size === 16, "The wider line uses exactly the authored font size");
+    applyFit(region, fit);
+    check(getComputedStyle(leaf).fontSize === "16px" && !leaf.style.getPropertyValue("--fit-font-size"), "Rendering never writes a per-block size override");
+  }],
+
+  ["justified single lines use one whole passage along either axis", context => {
+    // They reject insufficient copy instead of leaving it centered or over-spaced.
+    const { collection, measurer } = context;
+    const canvas = context.attach(document.createElement("div"));
+    canvas.className = "label";
+    canvas.dataset.composition = "canvas";
+    canvas.style.cssText = "position:fixed;left:-2000px;display:block;";
+    const railPool = regionPool(collection, "poetry-left");
+    const { host, leaf } = regionFixture(context, { name: "justified-line", mode: "line", profile: "rail", className: "text-justify",
+      text: sourceText(sourceById(collection, railPool.defaultId)),
+      css: 'font:600 13px/13px "Oswald";letter-spacing:1.56px;text-transform:uppercase;text-orientation:sideways;' }, canvas);
+    const region = createRegion(host, railPool);
+    for (const vertical of [false, true]) {
+      host.style.writingMode = vertical ? "vertical-rl" : "horizontal-tb";
+      host.style.width = vertical ? "34px" : "415px";
+      host.style.height = vertical ? "415px" : "34px";
+      host.style.padding = vertical ? "6px 0" : "0 6px";
+      const used = new Set<string>();
+      for (let side = 0; side < 2; side++) {
+        const fit = fitRegion(region, measurer, { exclude: used });
+        check(fit?.layout && fit.lines === 1 && fit.fill >= 0.999, "A whole passage fills one justified line");
+        check(fit.layout.lines[0]?.justified && fit.layout.spacing.maxGap <= justificationRules.maxGap, "Single-line gaps obey the paragraph spacing bounds");
+        applyFit(region, fit);
+        check(!overflowsRegion(region), "Justified single-line text stays inside its logical measure");
+        const range = document.createRange();
+        range.selectNodeContents(leaf.querySelector(`[${LINE_ATTRIBUTE}]`)!);
+        const painted = range.getBoundingClientRect();
+        check(Math.abs((vertical ? painted.height : painted.width) - 403) <= 0.5, "Painted single-line text reaches both ends of its measure");
+        check(getComputedStyle(leaf).fontSize === "13px" && !leaf.style.fontSize, "Justification preserves the inherited font size");
+        used.add(fit.sourceId);
+      }
+      check(used.size === 2, "Two symmetrical lines find distinct source texts");
+      for (const text of ["Lorem ipsum.", "Lorem ipsum dolor sit amet. ".repeat(20)]) {
+        const missing = createRegion(host, { defaultId: "missing", sources: [{ id: "missing", tags: ["poem-line"], text }] });
+        check(fitRegion(missing, measurer) === null, "Short or oversized sources report missing justified-line coverage");
+      }
+      const word = "Loremipsum".repeat(4);
+      const width = measurer.measureSingleLine({ text: word, style: getComputedStyle(host), size: 13, tracking: 1.56, width: Infinity, language: "en" }).inline;
+      host.style.setProperty(vertical ? "height" : "width", `${width / 0.9 + 12}px`);
+      const loneWord = createRegion(host, { defaultId: "word", sources: [{ id: "word", tags: ["poem-line"], text: word }] });
+      check(fitRegion(loneWord, measurer) === null, "A lone word occupying 90% of the rail cannot bypass full-height justification");
+    }
+  }],
+
+  ["an uncovered region shows a contained passage at natural spacing, inside its box", context => {
+    const { measurer } = context;
+    const canvas = context.attach(document.createElement("div"));
+    canvas.className = "label";
+    canvas.dataset.composition = "canvas";
+    canvas.style.cssText = "position:fixed;left:-2000px;display:block;width:300px;";
+    const { host, leaf } = regionFixture(context, { name: "uncovered-line", mode: "line", profile: "footer", className: "text-justify",
+      css: 'width:300px;height:24px;font:600 16px/20px "Oswald";' }, canvas);
+    const region = createRegion(host, { defaultId: "long", sources: [
+      { id: "long", tags: ["footer"], text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor." },
+      { id: "short", tags: ["footer"], text: "Lorem ipsum" },
+      { id: "medium", tags: ["footer"], text: "Lorem ipsum dolor" },
+    ] });
+    const input = readFitInput(region);
+    check(fitCandidates(input, measurer) === null, "No passage meets the spacing rules");
+    const shown = containedSource(input, measurer);
+    check(shown === "medium", `The fullest contained passage is shown (${shown})`);
+    showPassage(region, shown, "no-fit", { preserveGeometry: true });
+    check(!overflowsRegion(region), "The uncovered passage stays inside its region");
+    check(getComputedStyle(leaf).textAlignLast !== "justify", "Its gaps keep their natural width");
+    const range = document.createRange();
+    range.selectNodeContents(leaf);
+    check(range.getBoundingClientRect().width < 299, "The gap reads as unused space");
+  }],
+
+  ["a column gives each member its designed share, then composes them to fill it", context => {
+    const { collection, measurer } = context;
+    const canvas = context.attach(document.createElement("div"));
+    canvas.className = "label";
+    canvas.dataset.composition = "canvas";
+    canvas.style.cssText = "position:fixed;left:-2000px;top:0;display:block;width:313px;";
+    const column = document.createElement("div");
+    column.dataset.fitColumn = "fixture";
+    column.style.cssText = "height:260px;row-gap:8px;--fit-share-tolerance:0.15;";
+    canvas.append(column);
+    const css = (share: number) => `font:400 16px/1.4 "Oswald";text-align:justify;padding-top:10px;--fit-share:${share};`;
+    const upper = regionFixture(context, { name: "column-upper", css: css(0.425) }, column);
+    const lower = regionFixture(context, { name: "column-lower", css: css(0.575) }, column);
+    const pool = (prefix: string) => collection.sources.filter(source => source.id.startsWith(prefix));
+    const bios = pool("lorem-bio-");
+    const excerpts = pool("lorem-excerpt-");
+    const regions = [createRegion(upper.host, { sources: bios, defaultId: bios[0]!.id }), createRegion(lower.host, { sources: excerpts, defaultId: excerpts[0]!.id })];
+    const model = createColumn(column, regions);
+    const input = readColumnInput(model, regions.map(region => readFitInput(region)));
+    check(Math.abs(input.height - (260 - 8 - 20)) < 0.01, `The column's text height excludes its gap and the members' padding (${input.height}px)`);
+    const content = (host: HTMLElement) => host.getBoundingClientRect().height - 10;
+    check(Math.abs(content(upper.host) - 0.425 * input.height) < 0.5 && Math.abs(content(lower.host) - 0.575 * input.height) < 0.5,
+      `Before composing, each member takes exactly its designed share (${content(upper.host)}px, ${content(lower.host)}px)`);
+    const fit = fitColumn(input, measurer);
+    check(fit, "The column composes");
+    regions.forEach((region, index) => applyFit(region, fit.members[index]!));
+    column.dataset.fitColumnStatus = "composed";
+    check(regions.every(region => !overflowsRegion(region)), "Composed members stay inside their own boxes");
+    const upperText = upper.leaf.getBoundingClientRect();
+    const lowerText = lower.leaf.getBoundingClientRect();
+    const top = column.getBoundingClientRect().top;
+    const bottom = column.getBoundingClientRect().bottom;
+    check(Math.abs(bottom - lowerText.bottom) < 0.5, "The last member's text meets the column's foot");
+    const aboveUpper = upperText.top - top - 10;
+    const aboveLower = lowerText.top - upperText.bottom - 18;
+    check(Math.abs(aboveUpper - fit.residual / 2) < 0.5 && Math.abs(aboveLower - fit.residual / 2) < 0.5,
+      `The leftover ${fit.residual.toFixed(1)}px is shared equally above each member (${aboveUpper.toFixed(1)}px, ${aboveLower.toFixed(1)}px)`);
+    delete column.dataset.fitColumnStatus;
+    regions.forEach(region => region.element.style.removeProperty("block-size"));
+    check(Math.abs(content(upper.host) - 0.425 * input.height) < 0.5, "Without composition, the designed shares return");
+  }],
+
+  ["a paragraph measures and renders in every sideways writing mode", context => {
+    // Also exercise left-to-right column progression, beyond the recipe's vertical-rl.
+    const { measurer } = context;
+    const { host, leaf } = regionFixture(context, { name: "sideways",
+      text: "Poems and journals. Ceramic sculptures. A rhyme and meter library. A random word generator. Stories from eight years of writing poems for strangers in public.",
+      css: 'position:fixed;top:0;left:-2000px;width:140px;height:313px;font:400 16px/1.4 "Oswald";text-align:justify;text-orientation:sideways;' });
+    const region = createRegion(host);
     for (const orientation of ["vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"]) {
-      sideways.style.writingMode = orientation;
-      const fit = fitRegion(region, sidewaysProbe);
-      check(fit?.measurement === "pretext" && fit.layout && fit.prediction?.lines === fit.prediction?.actualLines, `${orientation} uses verified optimal Pretext breaks`);
+      host.style.writingMode = orientation;
+      const fit = fitRegion(region, measurer);
+      check(fit?.layout, `${orientation} uses optimal Pretext breaks`);
       applyFit(region, fit);
       check(!overflowsRegion(region), `${orientation} renders within its logical dimensions`);
-      check(sidewaysText.querySelectorAll(`[${LINE_ATTRIBUTE}]`).length === fit.lines, `${orientation} renders the chosen lines`);
+      check(leaf.querySelectorAll(`[${LINE_ATTRIBUTE}]`).length === fit.lines, `${orientation} renders the chosen lines`);
     }
-    sideways.style.writingMode = "vertical-rl";
-    sideways.style.textOrientation = "upright";
-    // Allow the upright glyph metrics as much space as they need; its engine,
-    // rather than its fullness, is what this unsupported-style check tests.
-    sideways.style.width = "500px";
-    const upright = fitRegion(region, sidewaysProbe);
-    check(upright?.measurement === "dom" && upright.measurementFallback?.includes("contract"), "Upright vertical glyphs use stated browser measurement");
-  } finally {
-    sideways.remove();
-    sidewaysProbe.remove();
-  }
+    host.style.writingMode = "vertical-rl";
+    host.style.textOrientation = "upright";
+    let rejected = false;
+    try { fitRegion(region, measurer); } catch (error) { rejected = String(error).includes("orientation"); }
+    check(rejected, "Upright vertical glyphs report an explicit adapter error");
+  }],
 
-  // Compact material supplies missing coverage without replacing a readable
-  // regular passage just because the shorter passage would fill more tightly.
-  const compactHost = document.createElement("div");
-  compactHost.dataset.fit = "compact";
-  compactHost.dataset.fitMode = "line";
-  compactHost.dataset.fitMeasure = "pretext";
-  compactHost.style.cssText = 'position:fixed;left:-2000px;width:313px;height:30px;font:400 16px/20px "Oswald";';
-  const compactText = document.createElement("p");
-  compactText.dataset.fitText = "";
-  compactText.textContent = "Poems";
-  compactHost.append(compactText);
-  document.body.append(compactHost);
-  const compactProbe = createProbe();
-  try {
-    const region = createRegion(compactHost, { defaultId: "regular", sources: [
-      { id: "regular", tags: ["topics"], text: "Poems" },
-      { id: "brief", tags: ["topics", "compact"], text: "Poems and journals" },
+  ["all eligible sources compete on fit, without a source hierarchy", context => {
+    // A wider box can favor the longer passage; a narrower one the shorter from the same pool.
+    const { measurer } = context;
+    const { host } = regionFixture(context, { name: "source-pool", mode: "line", text: "Lorem ipsum.",
+      css: 'position:fixed;left:-2000px;width:313px;height:30px;font:400 16px/20px "Oswald";' });
+    const region = createRegion(host, { defaultId: "shorter", sources: [
+      { id: "shorter", tags: ["topics"], text: "Lorem ipsum." },
+      { id: "longer", tags: ["topics"], text: "Lorem ipsum et dolore." },
     ] });
-    const fit = fitRegion(region, compactProbe);
-    check(fit?.sourceId === "regular", "Readable regular copy wins even when a compact variant fills more");
-    const long = "Poems and journals. ".repeat(20);
-    compactText.textContent = long;
-    const uncovered = createRegion(compactHost, { defaultId: "regular", sources: [
-      { id: "regular", tags: ["topics"], text: long },
-      { id: "brief", tags: ["topics", "compact"], text: "Poems and journals" },
-    ] });
-    const brief = fitRegion(uncovered, compactProbe);
-    check(brief?.sourceId === "brief" && brief.measurement === "pretext", "A compact variant covers the box when regular copy cannot fit");
-  } finally {
-    compactHost.remove();
-    compactProbe.remove();
-  }
+    check(fitRegion(region, measurer)?.sourceId === "longer", "The fuller fit wins over the rendered default");
+    const shorterWidth = measurer.measureSingleLine({ text: "Lorem ipsum.", style: getComputedStyle(host), size: 16, tracking: 0, width: Infinity, language: "en" }).inline;
+    host.style.width = `${shorterWidth + 1}px`;
+    check(fitRegion(region, measurer)?.sourceId === "shorter", "The same pool chooses its shorter passage when the box narrows");
+    const long = "Lorem ipsum dolor sit amet. ".repeat(20);
+    const uncovered = createRegion(host, { defaultId: "longer", sources: [{ id: "longer", tags: ["topics"], text: long }] });
+    check(fitRegion(uncovered, measurer) === null, "A pool containing only oversized texts exposes the need to compose a shorter source");
+  }],
 
-  // A selected real candidate must also detect inaccurate predictions. Here
-  // the browser range is offset for the isolated probe to simulate a mismatch.
-  const host = document.createElement("div");
-  host.dataset.fit = "regression";
-  host.dataset.fitMeasure = "pretext";
-  host.style.cssText = 'position:fixed;visibility:hidden;width:313px;height:100px;font:400 16px/1.4 "Oswald";';
-  const target = document.createElement("p");
-  target.dataset.fitText = "";
-  target.textContent = "Poems and journals. Ceramic sculptures. A rhyme and meter library. A random word generator.";
-  host.append(target);
-  document.body.append(host);
-  const probe = createProbe();
-  const nativeRects = Range.prototype.getClientRects;
-  try {
-    Range.prototype.getClientRects = function (this: Range): DOMRectList {
-      const rects = nativeRects.call(this);
-      if (!probe.contains(this.startContainer)) return rects;
-      return [...rects].map(rect => new DOMRect(rect.x, rect.y, rect.width + 2, rect.height)) as unknown as DOMRectList;
-    };
-    const fit = fitRegion(createRegion(host), probe);
-    check(fit?.measurement === "dom" && fit.measurementFallback?.includes("differs"), "Prediction mismatch uses the DOM fallback");
-  } finally {
-    Range.prototype.getClientRects = nativeRects;
-    probe.remove();
-    host.remove();
-  }
+  ["candidate search never reads browser text geometry", context => {
+    const { collection, measurer } = context;
+    const pool = regionPool(collection, "intro");
+    const { host } = regionFixture(context, { name: "geometry-free", text: sourceText(sourceById(collection, pool.defaultId)),
+      css: 'position:fixed;visibility:hidden;width:313px;height:100px;font:400 16px/1.4 "Oswald";text-align:justify;' });
+    const region = createRegion(host, pool);
+    const nativeRects = Range.prototype.getClientRects;
+    try {
+      Range.prototype.getClientRects = () => { throw new Error("Browser text measurement is forbidden during fitting"); };
+      check(fitRegion(region, measurer)?.layout, "Candidate search uses Pretext exclusively");
+    } finally {
+      Range.prototype.getClientRects = nativeRects;
+    }
+  }],
 
-  check(maxArithmeticError < 1e-6, `Breaker widths match Pretext's lines (worst difference ${maxArithmeticError}px)`);
-
-  // Re-rendering a paragraph's lines keeps the reader's selection: the same
-  // characters stay selected after the breaks change with the width.
-  const selectable = document.createElement("div");
-  selectable.dataset.fit = "selection";
-  selectable.dataset.fitMeasure = "pretext";
-  selectable.style.cssText = 'position:fixed;top:0;left:-2000px;width:313px;height:200px;font:400 16px/1.4 "Oswald";text-align:justify;';
-  const selectableText = document.createElement("p");
-  selectableText.dataset.fitText = "";
-  selectableText.textContent = "Poems and journals. Ceramic sculptures. A rhyme and meter library. A random word generator. Stories from eight years of writing poems for strangers in public.";
-  selectable.append(selectableText);
-  document.body.append(selectable);
-  const selectionProbe = createProbe();
-  try {
-    const region = createRegion(selectable);
-    const wide = fitRegion(region, selectionProbe);
+  ["re-rendering a paragraph's lines keeps the reader's selection", context => {
+    const { collection, measurer } = context;
+    const { host, leaf } = regionFixture(context, { name: "selection", text: sourceText(sourceById(collection, "lorem-bio-180")),
+      css: 'position:fixed;top:0;left:-2000px;width:313px;height:200px;font:400 16px/1.4 "Oswald";text-align:justify;' });
+    const region = createRegion(host);
+    const wide = fitRegion(region, measurer);
     check(wide?.layout, "The selection fixture gets optimal breaks");
     applyFit(region, wide);
     const textNode = (needle: string): [Text, number] => {
-      const walker = document.createTreeWalker(selectableText, NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const index = (node as Text).data.indexOf(needle);
         if (index >= 0) return [node as Text, index];
@@ -296,113 +439,119 @@ export async function checkFitting(): Promise<FittingReport> {
       throw new Error(`Missing ${needle}`);
     };
     const range = document.createRange();
-    const [startNode, startIndex] = textNode("Ceramic");
-    const [endNode, endIndex] = textNode("meter");
+    const [startNode, startIndex] = textNode("dolor");
+    const [endNode, endIndex] = textNode("elit");
     range.setStart(startNode, startIndex);
-    range.setEnd(endNode, endIndex + "meter".length);
+    range.setEnd(endNode, endIndex + "elit".length);
     const selection = getSelection();
     check(selection, "The page has a selection object");
     selection.removeAllRanges();
     selection.addRange(range);
     const before = selection.toString();
-    check(before.startsWith("Ceramic") && before.endsWith("meter"), `The fixture selection reads ${JSON.stringify(before)}`);
-    selectable.style.width = "240px";
-    const narrow = fitRegion(region, selectionProbe, { preserveSource: true });
+    check(before.startsWith("dolor") && before.endsWith("elit"), `The fixture selection reads ${JSON.stringify(before)}`);
+    host.style.width = "240px";
+    const narrow = fitRegion(region, measurer, { only: region.rendered });
     check(narrow?.layout && JSON.stringify(narrow.layout.lines) !== JSON.stringify(wide.layout.lines), "A narrower measure changes the breaks");
     applyFit(region, narrow);
     check(selection.toString() === before, `Re-rendered lines keep the selection (${JSON.stringify(selection.toString())})`);
-    selection.removeAllRanges();
-  } finally {
-    selectionProbe.remove();
-    selectable.remove();
-  }
+  }],
 
-  // Copying strips the soft hyphens that passages on the browser path keep in the DOM.
-  const marked = document.createElement("p");
-  marked.textContent = "dis\u00ADtance and pho\u00ADtog\u00ADra\u00ADphy";
-  marked.style.cssText = "position:fixed;top:0;left:-2000px;";
-  document.body.append(marked);
-  try {
+  ["copying unfitted text strips the compiler's soft hyphens", context => {
+    const marked = context.attach(document.createElement("p"));
+    marked.textContent = "dis­tance and pho­tog­ra­phy";
+    marked.style.cssText = "position:fixed;top:0;left:-2000px;";
     const range = document.createRange();
     range.selectNodeContents(marked);
     const selection = getSelection();
     check(selection, "The page has a selection object");
     selection.removeAllRanges();
     selection.addRange(range);
-    check(selection.toString().includes("\u00AD"), "The selection itself carries the soft hyphens");
+    check(selection.toString().includes("­"), "The selection itself carries the soft hyphens");
     const copy = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
     marked.dispatchEvent(copy);
     check(copy.defaultPrevented && copy.clipboardData?.getData("text/plain") === "distance and photography", "Copied text has no soft hyphens");
-    selection.removeAllRanges();
-  } finally {
-    marked.remove();
-  }
+  }],
 
-  // A line-bounded region picks a count in its range and takes that height.
-  const bounded = document.createElement("div");
-  bounded.dataset.fit = "bounded";
-  bounded.dataset.fitMeasure = "pretext";
-  bounded.style.cssText = 'position:fixed;top:0;left:-2000px;width:313px;padding:10px 0 7px;font:400 16px/1.4 "Oswald";text-align:justify;--fit-lines:2 3;';
-  const boundedText = document.createElement("p");
-  boundedText.dataset.fitText = "";
-  boundedText.textContent = "Poems and journals. Ceramic sculptures. A rhyme and meter library. A random word generator. Stories from eight years.";
-  bounded.append(boundedText);
-  document.body.append(bounded);
-  const boundedProbe = createProbe();
-  try {
-    const region = createRegion(bounded);
-    const fit = fitRegion(region, boundedProbe);
+  ["a line-bounded region picks a count in its range and takes that height", context => {
+    const { collection, measurer } = context;
+    const { host, leaf } = regionFixture(context, { name: "bounded", text: sourceText(sourceById(collection, "lorem-bio-160")),
+      css: 'position:fixed;top:0;left:-2000px;width:313px;padding:10px 0 7px;font:400 16px/1.4 "Oswald";text-align:justify;--fit-lines:2 3;' });
+    const region = createRegion(host);
+    const fit = fitRegion(region, measurer);
     check(fit && fit.lineBounds?.min === 2 && fit.lineBounds.max === 3, "The fixture reads its line bounds from the recipe");
     check(fit.lines >= 2 && fit.lines <= 3 && fit.fill === 1, `A bounded fit uses ${fit.lines} lines and has nothing to fill`);
     applyFit(region, fit);
-    const height = boundedText.getBoundingClientRect().height;
-    check(Math.abs(height - fit.lines * fit.leadingPx) < 0.1 && Math.abs(bounded.getBoundingClientRect().height - (height + 17)) < 0.1, `The region takes the height of its lines (${height}px)`);
-    bounded.style.setProperty("--fit-lines", "1");
-    check(fitRegion(createRegion(bounded), boundedProbe) === null, "Text needing more lines than the bound allows is no fit");
-    bounded.style.setProperty("--fit-lines", "5 6");
-    const underfilled = fitRegion(createRegion(bounded), boundedProbe);
+    const height = leaf.getBoundingClientRect().height;
+    check(Math.abs(height - fit.lines * fit.leadingPx) < 0.1 && Math.abs(host.getBoundingClientRect().height - (height + 17)) < 0.1, `The region takes the height of its lines (${height}px)`);
+    host.style.setProperty("--fit-lines", "1");
+    check(fitRegion(region, measurer) === null, "Text needing more lines than the bound allows is no fit");
+    host.style.setProperty("--fit-lines", "5 6");
+    const underfilled = fitRegion(region, measurer);
     check(underfilled && underfilled.lines <= 3 && underfilled.status === "underfilled" && underfilled.fill < 0.7, "Text with fewer lines than the bound underfills the region");
     applyFit(region, underfilled);
-    check(Math.abs(bounded.getBoundingClientRect().height - (5 * underfilled.leadingPx + 17)) < 0.1, "The region is still as high as the bound's minimum");
-  } finally {
-    boundedProbe.remove();
-    bounded.remove();
-  }
-  const introReport = warm.regions.find(region => region.region === "intro");
-  check(introReport && introReport.status !== "no-fit" && introReport.lineBounds !== null, "The mobile recipe bounds the intro's lines");
-  check(introReport.lines <= introReport.lineBounds![1] && introReport.fill === 1, `The intro's ${introReport.lines} lines are within its bounds`);
+    check(Math.abs(host.getBoundingClientRect().height - (5 * underfilled.leadingPx + 17)) < 0.1, "The region is still as high as the bound's minimum");
+    host.style.setProperty("--fit-lines", "6");
+    check(fitRegion(region, measurer) === null, "An exact six-line slot cannot accept a shorter passage");
+  }],
 
-  const intro = document.querySelector<HTMLElement>('[data-fit="intro"]');
-  check(intro, "The intro region exists");
-  intro.style.wordSpacing = "2px";
-  try {
-    const report = labelComposition.refit().regions.find(region => region.region === "intro");
-    check(report?.status !== "no-fit" && report?.measurement === "dom", "Unsupported word spacing uses DOM measurements");
-  } finally {
-    intro.style.removeProperty("word-spacing");
-  }
+  ["the mobile recipe bounds the intro's lines", ({ warm }) => {
+    const intro = warm.regions.find(region => region.region === "intro");
+    check(fitted(intro) && intro.lineBounds !== null, "The mobile recipe bounds the intro's lines");
+    check(intro.lines <= intro.lineBounds[1] && intro.fill === 1, `The intro's ${intro.lines} lines are within its bounds`);
+  }],
 
-  // Simulate late font replacement: prepared fallback-font widths must be gone.
-  document.fonts.dispatchEvent(new Event("loadingdone"));
-  check(measurementStats().entries === 0, "Font load invalidates prepared measurements");
-  labelComposition.refit();
-  const timings: Record<Measurement, number[]> = { pretext: [], dom: [] };
-  for (let i = 0; i < 15; i++) {
-    const order: Measurement[] = i % 2 ? ["dom", "pretext"] : ["pretext", "dom"];
-    for (const measurement of order) timings[measurement].push(labelComposition.refit({ measurement }).durationMs);
+  ["unsupported typography is an explicit adapter error", ({ composition }) => {
+    const intro = document.querySelector<HTMLElement>('[data-fit="intro"]');
+    check(intro, "The intro region exists");
+    intro.style.wordSpacing = "2px";
+    try {
+      const report = composition.refit();
+      check(!report.complete && report.reason?.includes("word-spacing"), "Unsupported styles report an adapter error without switching engines");
+    } finally {
+      intro.style.removeProperty("word-spacing");
+      composition.refit();
+    }
+  }],
+
+  ["a font load invalidates the page's prepared measurements", ({ composition }) => {
+    // Simulate late font replacement: prepared fallback-font widths must be gone.
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    check(composition.measurer.stats().entries === 0, "Font load invalidates prepared measurements");
+    composition.refit();
+  }],
+];
+
+export async function checkFitting(): Promise<FittingReport> {
+  const composition = window.labelComposition;
+  const collection = await loadCollection();
+  composition.measurer.reset();
+  const first = composition.refit();
+  const warm = composition.refit();
+  const metrics: Metrics = { corpusCases: 0, breakpointCases: 0, breakpointReplacements: 0,
+    maxAcceptedWidthError: 0, maxArithmeticError: 0, maxJustifiedWidthError: 0, optimizedLines: 0 };
+  const passed: string[] = [];
+  const failures: FittingReport["failures"] = [];
+  const measurer = createMeasurer();
+  for (const [name, run] of cases) {
+    const attached: HTMLElement[] = [];
+    const attach = <T extends HTMLElement>(element: T): T => {
+      document.body.append(element);
+      attached.push(element);
+      return element;
+    };
+    try {
+      await run({ composition, collection, measurer, first, warm, metrics, attach });
+      passed.push(name);
+    } catch (error) {
+      failures.push({ name, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      for (const element of attached) element.remove();
+      getSelection()?.removeAllRanges();
+    }
   }
+  composition.refit();
+  const timings: number[] = [];
+  for (let i = 0; i < 15; i++) timings.push(composition.refit().durationMs);
   const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-  labelComposition.refit();
-  return {
-    corpusCases: corpus.length,
-    fallbackCases: corpus.filter(row => row.differs).length,
-    maxAcceptedWidthError: Math.max(...corpus.filter(row => row.engine === "pretext").map(row => Math.abs(row.maxWidthError))),
-    maxFallbackWidthError: Math.max(0, ...corpus.filter(row => row.differs).map(row => Math.abs(row.maxWidthError))),
-    maxArithmeticError,
-    maxJustifiedWidthError,
-    optimizedLines,
-    uncachedPreparationMs: first.durationMs,
-    warmMedianMs: { pretext: median(timings.pretext), dom: median(timings.dom) },
-    cache: measurementStats(),
-  };
+  return { passed, failures, ...metrics, uncachedPreparationMs: first.durationMs, warmMedianMs: median(timings), cache: composition.measurer.stats() };
 }

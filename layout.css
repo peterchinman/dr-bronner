@@ -1,81 +1,44 @@
-/* Layout recipes own geometry. Text fitting never changes these tracks.
-   A future desktop recipe can rearrange the same named regions, or introduce
-   new regions using the same content pools and fitting profiles. */
+/* Structural layout foundation.
+
+   All recipe breakpoints, grid tracks, grid-template-areas, visibility,
+   orientations, and band-follower containment are generated into regions.css
+   from src/site.ts. This file keeps only shared structural invariants,
+   canvas activation, no-JS flow, and print overrides. */
 .label {
-  --layout-name: mobile;
-  --rail-width: 30px;
-  --canvas-height: max(100svh, 46rem);
-  --intro-height: 80px;
-  --panel-height: clamp(410px, 55svh, 460px);
+  --text-scale: 1;
+  --canvas-height: 100svh;
   --story-min-height: 130px;
-  --footer-height: max(34px, calc(var(--font-size-md) * var(--leading-normal) + 8px));
-  --canvas-rows: auto var(--panel-height) minmax(var(--story-min-height), 1fr) var(--footer-height);
-  --panel-rows: auto auto minmax(0, 0.85fr) minmax(0, 1.15fr);
+  --footer-height: max(34px, calc(var(--font-size-md) * var(--text-scale) * var(--leading-normal) + 8px));
 
   display: grid;
-  grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--rail-width);
-  grid-template-areas:
-    "intro intro intro"
-    "l-line panel r-line"
-    "story story story"
-    "footer footer footer";
-
   gap: 0;
   width: 100%;
-  max-width: var(--label-width);
   min-width: 0;
   margin-inline: auto;
 }
 
-/* Line bounds, per region and per recipe. `--fit-lines: 3 5` makes a region
-   at least 3 and at most 5 lines high: counts in the range compete on looks
-   alone, a shorter text underfills, a longer one never fits. A single number
-   is exact. The region's track is auto, so its size follows the fit and the
-   1fr story takes what remains. Without bounds a region fills its fixed track. */
-[data-fit="intro"] { --fit-lines: 3 5; }
-
-/* Stable slots are independent of component appearance and content pools. */
-[data-area="intro"] { grid-area: intro; }
-[data-area="l-shout"] { grid-area: l-shout; }
-[data-area="l-panel"] { grid-area: l-panel; }
-[data-area="l-line"] { grid-area: l-line; }
-[data-area="panel"] { grid-area: panel; }
-[data-area="r-line"] { grid-area: r-line; }
-[data-area="r-shout"] { grid-area: r-shout; }
-[data-area="r-panel"] { grid-area: r-panel; }
-[data-area="story"] { grid-area: story; }
-[data-area="footer"] { grid-area: footer; }
-
-.label > .label__shout,
-.label > .label__note {
-  display: none;
-}
-
 .label > *,
 .label__panel > *,
-.identity > * {
+.label__stack > *,
+.label__wing-stack > *,
+.label__outer-stack > *,
+.hero-billboard > *,
+.hero-banner > * {
   min-width: 0;
   min-height: 0;
 }
 
-/* Every nested grid must use the assigned width, not the intrinsic width of
-   a long line. The two rails are deducted by the outer grid exactly once. */
-.label__panel,
-.identity,
+/* Nested grids use their assigned width, not the intrinsic width of a long line. */
 .work-links {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Without JS, use normal document flow.
-   The viewport recipe is activated only once the fonts and fitter are ready.
-   svh keeps browser-toolbar changes from constantly changing the chosen text. */
+/* Without JS, use normal document flow. The viewport canvas is activated only
+   once fonts and the topological fitter are ready. svh keeps canvas height
+   stable while mobile browser toolbars move. */
 .label[data-composition="canvas"] {
   height: var(--canvas-height);
   grid-template-rows: var(--canvas-rows);
-}
-
-.label[data-composition="canvas"] .label__panel {
-  grid-template-rows: var(--panel-rows);
 }
 
 .label[data-composition="canvas"] .text-display {
@@ -92,53 +55,51 @@
   white-space: normal;
 }
 
-/* 640px spread, based on Figma 2073:2. Each recipe supplies tracks, visibility,
-   and local dimensions. JS reads --layout-name and fits only visible regions. */
-@media (min-width: 640px) {
-  .label {
-    --layout-name: spread;
-    --label-inset: 4px;
-    --intro-padding: 10px 0 7px;
-    --story-padding: 4px 0;
-    --footer-margin: -4px;
-    --rail-width: 34px;
-    --note-inset: 4px;
-    --canvas-height: max(100svh, 52rem);
-    --intro-height: 83px;
-    --panel-height: 415px;
-    --shout-height: 30px;
-    --display-size: clamp(28px, 11.65cqi, 72px);
-    --canvas-rows: var(--intro-height) var(--shout-height) calc(var(--panel-height) - var(--shout-height)) minmax(var(--story-min-height), 1fr) var(--footer-height);
-    --panel-rows: auto auto minmax(0, 0.75fr) minmax(0, 1.25fr);
+/* Pre-paint loading morph: when JS is active, hide the unfitted layout while
+   keeping full DOM geometry for Pretext measurement. Once the first pass lands,
+   the centered white box FLIP-morphs into the exact rect of .label__panel while
+   the surrounding poster blooms in behind it, then fades seamlessly into the
+   panel's paper surface. When JS is disabled, .loading-screen stays display:none. */
+.loading-screen {
+  display: none;
+}
 
-    /* The note columns follow their six fitted lines; the center absorbs all extra width. */
-    max-width: none;
-    grid-template-columns: auto var(--rail-width) minmax(0, 1fr) var(--rail-width) auto;
-    grid-template-areas:
-      "intro   intro  intro  intro  intro"
-      "l-shout l-line panel  r-line r-shout"
-      "l-panel l-line panel  r-line r-panel"
-      "story   story  story  story  story"
-      "footer  footer footer footer footer";
+html.is-loading .label {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.is-morphing .label {
+  opacity: 1;
+  transition: opacity 220ms ease-out 160ms;
+}
+
+html.is-ready .label {
+  opacity: 1;
+}
+
+html.is-loading .loading-screen,
+html.is-morphing .loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+html.is-morphing .loading-screen {
+  display: block;
+}
+
+html.is-ready .loading-screen {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-morphing .label {
+    transition: none;
   }
-
-  .label > .label__shout { display: flex; }
-  .label > .label__note { display: block; }
-
-  /* The spread keeps its fixed intro row; each side note is exactly six lines. */
-  [data-fit="intro"] { --fit-lines: initial; }
-  [data-fit="note-left"],
-  [data-fit="note-right"] { --fit-lines: 6; }
-
-  /* Vertical writing uses the same logical dimensions as the existing rails,
-     so the fitter can measure multi-line notes without transformed box math. */
-  .label[data-composition="canvas"] .label__note {
-    writing-mode: vertical-rl;
-    text-orientation: sideways;
-    transform: rotate(180deg);
-  }
-
-  .label__note [data-fit-text] { inline-size: 100%; }
 }
 
 @media print {
@@ -147,12 +108,12 @@
     grid-template-rows: auto;
   }
 
-  .label[data-layout][data-composition="canvas"] .label__panel {
-    grid-template-rows: auto;
-  }
-
-  .label[data-composition="canvas"] .label__note {
+  .label[data-layout][data-composition="canvas"] .label__note,
+  .label[data-layout][data-composition="canvas"] .label__wing-stack,
+  .label[data-layout][data-composition="canvas"] .label__outer-stack,
+  .label[data-layout][data-composition="canvas"] .wing-slot {
     writing-mode: horizontal-tb;
     transform: none;
+    contain: none;
   }
 }

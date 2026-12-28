@@ -35,7 +35,7 @@ function prepare(text: string, { charWidth = 10, spaceWidth = 10, letterSpacing 
 /* Ten pixels per character, so one em is 10px: the synthetic space is a wide
    1em gap, so the river limit is raised to keep ordinary lines below it. */
 const options = (width: number, extra: Partial<BreakOptions> = {}, rules: Partial<BreakRules> = {}): BreakOptions =>
-  ({ width, size: 10, rules: { ...justificationRules, riverGap: 2.5, ...rules }, ...extra });
+  ({ width, size: 10, rules: { ...justificationRules, riverGap: 2.5, maxGap: Infinity, minLineFill: 0, ...rules }, ...extra });
 
 const text = (prepared: PreparedSegments, line: { start: number; end: number }): string =>
   prepared.segments.slice(line.start, line.end).join("");
@@ -94,6 +94,35 @@ test("layouts come per line count, fewest first, and maxLines bounds them", () =
   assert.equal(bounded.length, 1);
   assert.equal(bounded[0]!.lines.length, variants[0]!.lines.length);
   assert.deepEqual(breakParagraphs(prepared, options(150, { maxLines: 1 })), [], "the sample does not fit on one line");
+});
+
+test("bounded search retains the optimal paths from the full paragraph search", () => {
+  let seed = 17;
+  const random = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let sample = 0; sample < 30; sample++) {
+    const words = Array.from({ length: 12 + Math.floor(random() * 18) }, () => {
+      const length = 2 + Math.floor(random() * 7);
+      return length > 5 ? `aaa${SHY}${"a".repeat(length - 3)}` : "a".repeat(length);
+    });
+    const prepared = prepare(words.join(" "), { letterSpacing: sample % 2 ? -0.2 : 0.3 });
+    const width = 140 + Math.floor(random() * 100);
+    const variants = breakParagraphs(prepared, options(width));
+    assert.ok(variants.length, `sample ${sample} has feasible layouts`);
+    for (const limit of [1, variants[0]!.lines.length, variants.at(-1)!.lines.length - 1]) {
+      assert.deepEqual(breakParagraphs(prepared, options(width, { maxLines: limit })),
+        variants.filter(variant => variant.lines.length <= limit),
+        `sample ${sample} preserves breaks, spacing and demerits with ${limit} lines`);
+    }
+  }
+});
+
+test("an oversized discretionary hyphen does not reject a whole word that fits", () => {
+  const prepared = prepare(`aaa${SHY}a bb`, { hyphenWidth: 20 });
+  const result = breakParagraph(prepared, options(40));
+  assert.ok(result);
+  assert.equal(result.lines.length, 2);
+  assert.equal(result.lines[0]!.hyphenated, false);
+  assert.equal(text(prepared, result.lines[0]!).replaceAll(SHY, ""), "aaaa");
 });
 
 test("every line costs demerits, so extra lines are never free", () => {
@@ -184,7 +213,7 @@ test("rivers are gaps wider than the em-based limit, whatever the font's natural
   assert.ok(strict.demerits > wide.demerits);
 });
 
-test("words wider than the measure and unsupported segments are left to the browser", () => {
+test("words wider than the measure and unsupported segments reject the candidate", () => {
   assert.equal(breakParagraph(prepare("aaaaaaaaaaaa aa"), options(100)), null);
   assert.deepEqual(breakParagraphs(prepare("aaaaaaaaaaaa aa"), options(100)), []);
   const tabbed: PreparedSegments = { ...prepare("aa bb"), kinds: ["text", "tab", "text"] };
@@ -203,4 +232,40 @@ test("spaces may shrink only to the minimum", () => {
   assert.equal(loose?.lines.length, 1);
   assert.equal(loose?.lines[0]?.justified, true, "even a lone line is stretched when the last line is justified");
   assert.equal(loose?.lines[0]?.stretch, 0.6);
+});
+
+test("rounding shrunken spaces never makes the line wider than its measure", () => {
+  const result = breakParagraph(prepare("aaaa aaaa", { charWidth: 11.3 }), options(100));
+  assert.ok(result);
+  assert.equal(result.lines.length, 1);
+  assert.ok(result.lines[0]!.width <= 100);
+  assert.equal(result.lines[0]!.wordSpacing, -0.40625);
+});
+
+test("a tall box cannot buy another line with huge gaps or an isolated word", () => {
+  const prepared = prepare("aaaa aaaa aaaa aaaa aaaa aaaa");
+  const layouts = breakParagraphs(prepared, options(155, { maxLines: 20 }, { maxGap: 1.75, minLineFill: 0.75 }));
+  assert.ok(layouts.length);
+  assert.ok(layouts.every(layout => layout.lines.length === 2));
+  assert.ok(layouts.every(layout => layout.spacing.maxGap <= 1.75));
+  assert.equal(breakParagraph(prepare("aa aa"), options(300, {}, { maxGap: 1.75, minLineFill: 0.75 })), null);
+});
+
+test("font shaping corrections participate in both line widths and break decisions", () => {
+  const prepared: PreparedSegments = { ...prepare("aaaa aaaa"), widthCorrection: () => 2 };
+  assert.equal(lineNaturalWidth(prepared, 0, prepared.segments.length), 92);
+  const layout = breakParagraph(prepared, options(92));
+  assert.equal(layout?.lines[0]?.natural, 92);
+  assert.equal(layout?.lines[0]?.wordSpacing, 0);
+});
+
+test("tight lines below tightSpace are counted in spacing quality", () => {
+  // Two words of 40 + one space of 10 = 90px. At 88px the space shrinks to 8px (0.8 < tightSpace 0.85).
+  const tight = breakParagraph(prepare("aaaa aaaa"), options(88, {}, { minSpace: 0.75, tightSpace: 0.85 }));
+  assert.ok(tight);
+  assert.equal(tight.spacing.tight, 1);
+  // At 89px the space is 9px (0.9 >= 0.85): not tight.
+  const comfortable = breakParagraph(prepare("aaaa aaaa"), options(89, {}, { minSpace: 0.75, tightSpace: 0.85 }));
+  assert.ok(comfortable);
+  assert.equal(comfortable.spacing.tight, 0);
 });

@@ -87,3 +87,16 @@ export function preservingSelection(container: Node, render: () => void): void {
   render();
   restoreSelection(container, offsets);
 }
+
+/* Passages the browser wraps keep the compiler's soft hyphens in the DOM so it
+   can break words there. Copied text should not carry those invisible marks. */
+export function stripSoftHyphensOnCopy(target: Document): void {
+  target.addEventListener("copy", event => {
+    const selection = target.getSelection();
+    if (!selection || selection.isCollapsed || !event.clipboardData) return;
+    const text = selection.toString();
+    if (!text.includes("­")) return;
+    event.clipboardData.setData("text/plain", text.replaceAll("­", ""));
+    event.preventDefault();
+  });
+}

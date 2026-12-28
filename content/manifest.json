@@ -5,25 +5,15 @@
     "poem-line": "A single line of poetry for a vertical rail.",
     "name": "The site title.",
     "topics": "A list of subjects for the label panel.",
-    "features": "What the site features, with poems, sculptures and software destinations.",
+    "features": "Main justified paragraph in the lower half of the center white box.",
     "excerpt": "A longer passage for the story block.",
     "footer": "A single footer line.",
     "shout": "A short, emphatic call above a side panel.",
     "note": "A supporting passage for a side panel.",
-    "compact": "A brief variant used when no regular source fits the region."
-  },
-  "regions": {
-    "intro": { "tags": ["bio"] },
-    "poetry-left": { "tags": ["poem-line"] },
-    "name": { "tags": ["name"] },
-    "topics": { "tags": ["topics"] },
-    "features": { "tags": ["features"] },
-    "poetry-right": { "tags": ["poem-line"] },
-    "story": { "tags": ["excerpt"] },
-    "footer": { "tags": ["footer"] },
-    "shout-left": { "tags": ["shout"] },
-    "shout-right": { "tags": ["shout"] },
-    "note-left": { "tags": ["note"] },
-    "note-right": { "tags": ["note"] }
+    "ribbon": "A curved banner headline along the arched top ribbon.",
+    "billboard": "A giant single-line display shout above the ribbon on tall viewports.",
+    "billboard-sub": "A single-line ribbon-sized subtitle directly beneath the giant billboard on tall viewports.",
+    "story-lead": "A larger uppercase proclamation band above the bottom excerpt on tall viewports.",
+    "wing": "A wing piece (with optional front-matter `title:` for paired lower wings and dynamically stacked outer columns)."
   }
 }

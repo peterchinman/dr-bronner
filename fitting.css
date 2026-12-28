@@ -1,9 +1,10 @@
-/* The fitter writes only these three relative type variables on the text node.
+/* The fitter writes only leading and tracking on the text node.
    Baseline typography stays on its parent, so each refit starts from the
-   authored style rather than compounding the previous adjustment. */
+   authored style at the composition's shared scale. Font size is inherited
+   unchanged; fitting cannot resize an individual block. */
 [data-fit-text] {
   min-inline-size: 0;
-  font-size: var(--fit-font-size, inherit);
+  font-size: inherit;
   line-height: var(--fit-line-height, inherit);
   letter-spacing: var(--fit-letter-spacing, inherit);
   text-wrap: wrap;
@@ -14,16 +15,46 @@
   position: relative;
 }
 
-[data-fit-mode="line"] {
+[data-fit-mode="line"],
+[data-fit-flow-heading] {
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.label[data-composition="canvas"] [data-fit-mode="line"] [data-fit-text] {
+.label[data-composition="canvas"] [data-fit-mode="line"] [data-fit-text],
+.label[data-composition="canvas"] [data-fit-flow-heading] [data-fit-text] {
   flex: none;
   inline-size: max-content;
   white-space: nowrap;
+}
+
+/* A justified single line spans its logical inline axis: horizontal width
+   for a footer, vertical height for a sideways rail. Pretext has already
+   verified the required word spacing; the browser paints that chosen line. */
+.label[data-composition="canvas"] [data-fit-mode="line"].text-justify [data-fit-text] {
+  inline-size: 100%;
+}
+
+/* Curved SVG ribbon banner: fills 100% of its allotted grid area while
+   `<textPath>` is fitted along the arch path's arc length in SVG user units. */
+.ribbon__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 627 / 86.2193;
+  overflow: visible;
+}
+
+.ribbon__text {
+  fill: var(--color-blue);
+  font-family: var(--font-condensed);
+  font-weight: var(--font-weight-semibold);
+  font-style: normal;
+  font-synthesis: none;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 21px;
 }
 
 /* Optimally broken paragraphs are rendered one span per line: the fitter
@@ -46,6 +77,59 @@
 
 [data-fit-hyphen] {
   user-select: none;
+}
+
+[data-fit-tail] {
+  letter-spacing: 0;
+}
+
+/* A region without a fit shows a contained passage at its natural spacing,
+   so missing coverage reads as unused space: never stretched gaps, never
+   overflow. The report and ?fit-debug flag the region. */
+.label[data-composition="canvas"] [data-fit-status="no-fit"] {
+  overflow: hidden;
+}
+
+.label[data-composition="canvas"] [data-fit-status="no-fit"] [data-fit-text] {
+  text-align: start;
+  text-align-last: auto;
+}
+
+.label[data-composition="canvas"] [data-fit-mode="line"][data-fit-status="no-fit"] [data-fit-text] {
+  inline-size: max-content;
+}
+
+/* An intrinsic stack groups basis regions (such as topics + features inside
+   the center white panel) with tight, uniform vertical rhythm and zero dead
+   whitespace between blocks. */
+[data-fit-stack] {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-block-size: 0;
+}
+
+[data-fit-stack] > [data-fit] {
+  flex: none;
+}
+
+/* A fixed-height column stacks regions that share one definite track. */
+[data-fit-column] {
+  display: flex;
+  flex-direction: column;
+  row-gap: inherit;
+  min-block-size: 0;
+}
+
+[data-fit-column] > [data-fit] {
+  flex: var(--fit-share, 1) 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.label[data-composition="canvas"] [data-fit-column-status="composed"] > [data-fit] {
+  flex: none;
+  margin-block-start: auto;
 }
 
 /* Opt in with ?fit-debug. These labels do not participate in layout. */

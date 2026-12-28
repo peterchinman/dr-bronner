@@ -4,6 +4,9 @@
   "makes": "Makes",
   "navigationLabel": "Explore Peter’s work",
   "poems": "Poems",
+  "poemsUrl": "/poems",
   "sculptures": "Sculptures",
-  "software": "Software"
+  "sculpturesUrl": "/sculptures",
+  "software": "Software",
+  "softwareUrl": "/software"
 }

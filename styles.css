@@ -2,14 +2,33 @@
 @import url("./typography.css");
 @import url("./layout.css");
 @import url("./fitting.css");
+/* regions.css is generated from src/site.ts by scripts/regions-css.ts: each
+   region's own rules, grid areas, tracks, visibility, orientations, and
+   band-follower containment per recipe. Imported last so recipe rules outrank
+   base fitting defaults. */
+@import url("./regions.css");
 
-/* Component colors and layout. Reusable type lives in typography.css. */
+/* Component colors, surfaces, and rationalized spacing scale.
+   Four orthogonal spacing tokens govern the entire layout:
+     --frame-x    outer viewport margin on the root grid (0 on mobile, 6px on >= 640px)
+     --blue-pad-x inline inset for blue-field bands when --frame-x is 0 (mobile)
+     --gutter     horizontal separation between flanking columns and white boxes (12px)
+     --band-gap   vertical rhythm between stacked bands and stacked modules (8px)
+     --card-pad   internal vertical/horizontal padding inside white paper surfaces (10px)
+   Reusable type lives in typography.css; layout recipes live in src/site.ts. */
 :root {
   --color-blue: #1b1bb2;
   --color-paper: #fff;
-  --color-ink: #000;
+  --color-ink: var(--color-blue);
   --label-width: 42rem;
   --space: clamp(0.625rem, 2.4vw, 1rem);
+
+  --frame-x: 0px;
+  --blue-pad-x: 10px;
+  --gutter: 12px;
+  --band-gap: 8px;
+  --card-pad: 10px;
+  --note-inset: 4px;
 }
 
 body {
@@ -34,33 +53,41 @@ a:focus-visible {
   outline-offset: 4px;
 }
 
+/* Invert selection per surface so highlighted text stays crisp everywhere:
+   - Blue fields: white highlight, blue text.
+   - White paper boxes (panel, notes, footer, ribbon): blue highlight, white text. */
 ::selection {
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--color-paper);
+  color: var(--color-blue);
 }
 
-/* Grid geometry lives in layout.css; component surfaces live here. */
+.label__panel ::selection,
+.label__note ::selection,
+.label__footer ::selection,
+.label__ribbon ::selection {
+  background: var(--color-blue);
+  color: var(--color-paper);
+  fill: var(--color-paper);
+}
+
+/* Grid geometry lives in src/site.ts -> regions.css; component surfaces live here. */
 .label {
-  padding: 0 var(--label-inset, 0px);
+  padding-inline: var(--frame-x);
   background: var(--color-blue);
   color: var(--color-paper);
 }
 
-.label__intro {
-  padding: var(--intro-padding, 10px);
-}
-
+/* The center white box drives the middle band's height with uniform --band-gap rhythm. */
 .label__panel {
-  display: grid;
-  gap: 8px;
-  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--band-gap);
+  padding-block: var(--card-pad);
   background: var(--color-paper);
   color: var(--color-ink);
 }
 
-.identity {
-  display: grid;
-  gap: 8px;
+.panel-kicker {
   text-align: center;
 }
 
@@ -68,59 +95,287 @@ a:focus-visible {
   display: grid;
   gap: 7px;
   justify-items: center;
+  color: var(--color-blue);
 }
 
-.topics,
-.features {
-  padding: 10px 10px 0;
+.work-links a {
+  display: inline-block;
+  padding: 0.06em 0.18em 0.08em;
+  margin: -0.06em -0.18em -0.08em;
+  background: transparent;
+  color: var(--color-blue);
+  text-decoration: none;
 }
 
-.features span {
-  scroll-margin-block: var(--space);
-}
-
-.features span:target {
+.work-links a:hover,
+.work-links a:focus-visible {
   background: var(--color-blue);
   color: var(--color-paper);
 }
 
-.label__side {
+/* Inline links inside Pretext-fitted paragraphs (topics & features):
+   look like normal text at rest, and highlight blue with white text on hover/focus.
+   A vertical gradient band matching Oswald's cap-height/descender box keeps crisp
+   white breathing space across multi-line wraps, with zero padding/margin so
+   Chrome's justified line width stays exact to 0.00px. */
+.fit-link {
+  color: inherit;
+  background: none;
+  text-decoration: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.fit-link:hover,
+.fit-link:focus-visible,
+.fit-link.is-hovered {
+  color: var(--color-paper);
+  background: linear-gradient(
+    to bottom,
+    transparent 0 18%,
+    var(--color-blue) 18% 94%,
+    transparent 94% 100%
+  );
+}
+
+.topics .fit-link:hover,
+.topics .fit-link:focus-visible,
+.topics .fit-link.is-hovered {
+  background: linear-gradient(
+    to bottom,
+    transparent 0 18%,
+    var(--color-blue) 18% 88%,
+    transparent 88% 100%
+  );
+}
+
+.fit-link:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 1px;
+}
+
+/* Arched SVG ribbon + promoted site title (Figma 2091:188).
+   Below 460px (phones), the ribbon's inner cavity between the folded tails is
+   too narrow and shallow to comfortably frame PETER CHINMAN, so the title sits
+   cleanly beneath the tails at full width with balanced breathing room.
+   From 460px upward, a 2-row grid overlay (47% arch / 53% blue cavity) centers
+   PETER CHINMAN visually between the curved arch bottom and the white panel. */
+.hero-banner {
   display: flex;
-  align-self: stretch;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 6px 0;
-  writing-mode: vertical-rl;
-  text-orientation: sideways;
+  padding-block: var(--band-gap) 14px;
+  padding-inline: var(--blue-pad-x);
+}
+
+.hero-banner__name {
+  color: var(--color-paper);
   text-align: center;
-  transform: rotate(180deg);
+  letter-spacing: var(--tracking-wide);
+  margin-block-start: -10px;
 }
 
-.label__side p {
-  white-space: nowrap;
+@media (width >= 460px) {
+  .hero-banner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    /* Row 1 (47%) covers the white arch curve (44.1% at center, ~50% over the title edges);
+       Row 2 (53%) + 4px bottom cushion centers the title cleanly above the white panel. */
+    grid-template-rows: 47% 53%;
+    align-items: center;
+    justify-items: center;
+    padding-block: var(--band-gap) 4px;
+  }
+
+  .hero-banner > .label__ribbon {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    align-self: stretch;
+  }
+
+  .hero-banner > .hero-banner__name {
+    grid-row: 2;
+    grid-column: 1;
+    align-self: center;
+    margin-block-start: 0;
+    padding-block-end: 0;
+    max-width: 65%;
+  }
 }
 
-.label__shout {
+@media (width >= 640px) {
+  .hero-banner > .hero-banner__name {
+    letter-spacing: var(--tracking-extra-wide);
+  }
+}
+
+/* Modular stacked outer wing modules (inspired by Figma 2054:242).
+   Top aligns with `intro`'s top padding (--band-gap); bottom is flush (0px) so
+   the left QR code and right bottom block align exactly with the white note boxes.
+   Each flanking column owns a single full --gutter (12px) on its inner side. */
+.label__wing-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--band-gap);
+  padding-block: var(--band-gap) 0;
+}
+
+.label__wing-stack--left {
+  grid-template-rows: minmax(0, 1.15fr) auto auto minmax(0, 1fr) auto;
+  padding-inline: 0 var(--gutter);
+}
+
+.label__wing-stack--right {
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr) auto auto minmax(0, 0.9fr);
+  padding-inline: var(--gutter) 0;
+}
+
+/* Far-outer broadside columns on 9-column poster viewports (>= 1180px):
+   dynamically pack 1–5 modular Title + Body sections separated by thin dividers. */
+.label__outer-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--band-gap);
+  padding-block: var(--band-gap) 0;
+}
+
+.label__outer-stack > .wing-slot--heading {
+  flex: 0 0 auto;
+  padding: 2px 0;
+  min-block-size: calc(1lh + 4px);
+  text-align: center;
+}
+
+.label__outer-stack > .wing-slot--body {
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.label__outer-stack > .wing-slot--body [data-fit-text] {
+  inline-size: 100%;
+}
+
+.label__outer-stack > .wing-divider {
+  flex: 0 0 auto;
+}
+
+.label__outer-stack--left {
+  padding-inline: 0 var(--gutter);
+}
+
+.label__outer-stack--right {
+  padding-inline: var(--gutter) 0;
+}
+
+.wing-divider {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--color-paper);
+  opacity: 0.9;
+}
+
+.wing-badge {
+  width: 100%;
+  padding: 0;
+}
+
+.wing-badge__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* Tall-viewport BIG LETTER billboard + ribbon-sized single-line subtitle.
+   Top padding matches the gap between billboard and sub-billboard (--band-gap),
+   and bottom padding is 0 because .hero-banner below carries its own top --band-gap. */
+.hero-billboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--band-gap);
+  padding-block: var(--band-gap) 0;
+  padding-inline: var(--blue-pad-x);
+}
+
+.label__billboard {
+  color: var(--color-paper);
+  text-align: center;
+}
+
+.label__billboard-sub {
+  color: var(--color-paper);
+  line-height: var(--leading-solid);
+}
+
+/* Tall-viewport upper bottom section: larger bold uppercase proclamation above `story`. */
+.label__story-lead {
+  color: var(--color-paper);
+  padding-block: var(--band-gap) 0;
+  padding-inline: var(--blue-pad-x);
+}
+
+/* Centered white paper square(s) shown on the blue field while Oswald and the
+   first composition pass run. Mobile (< 640px) shows 1 centered square;
+   spread/wide/poster (>= 640px) shows 3 equal squares side-by-side that
+   FLIP-morph simultaneously into the exact settled white boxes (l-panel, panel, r-panel). */
+.loading-screen {
+  background: transparent;
+}
+
+.loading-screen__group {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  padding-block: 4px;
-  text-align: center;
+  gap: clamp(14px, 2.4vmin, 22px);
 }
 
-.label__note {
-  padding: 8px var(--note-inset, 4px);
+.loading-screen__box {
   background: var(--color-paper);
-  color: var(--color-ink);
+  aspect-ratio: 1;
+  will-change: transform, opacity;
 }
 
-.label__story {
-  padding: var(--story-padding, 10px);
+.loading-screen__box--center {
+  width: clamp(140px, 32vmin, 200px);
+  height: clamp(140px, 32vmin, 200px);
 }
 
-.label__footer {
-  margin-inline: var(--footer-margin, 8px);
-  padding: 4px 8px;
-  background: var(--color-paper);
-  color: var(--color-ink);
-  text-align: justify;
+.loading-screen__box--side {
+  display: none;
+}
+
+@media (width >= 640px) {
+  .loading-screen__box--center,
+  .loading-screen__box--side {
+    display: block;
+    width: clamp(96px, 16vmin, 148px);
+    height: clamp(96px, 16vmin, 148px);
+  }
+}
+
+html.is-loading .loading-screen__group {
+  animation: loading-box-breathe 1.6s ease-in-out infinite;
+}
+
+html.is-morphing .loading-screen__group {
+  animation: none;
+}
+
+html.is-morphing .loading-screen__box {
+  position: fixed;
+  margin: 0;
+  transform-origin: top left;
+}
+
+@keyframes loading-box-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.022); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-loading .loading-screen__group {
+    animation: none;
+  }
 }

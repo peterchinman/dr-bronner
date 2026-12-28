@@ -5,13 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="{{ site.description }}" />
     <title>{{ site.title }}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&display=swap" rel="stylesheet" />
+    <link rel="preload" href="fonts/oswald-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="content/sources.json" as="fetch" crossorigin />
     <link rel="stylesheet" href="styles.css" />
-    <script type="module" src="js/composition.js"></script>
+    <script src="js/boot.js"></script>
+    <script type="module" src="js/main.js"></script>
   </head>
   <body>
+    <div class="loading-screen" aria-hidden="true">
+      <div class="loading-screen__group">
+        <div class="loading-screen__box loading-screen__box--side" data-morph-target="l-panel"></div>
+        <div class="loading-screen__box loading-screen__box--center" data-morph-target="panel"></div>
+        <div class="loading-screen__box loading-screen__box--side" data-morph-target="r-panel"></div>
+      </div>
+    </div>
     {{ page.layout }}
   </body>
 </html>

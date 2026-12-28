@@ -5,10 +5,13 @@
   "scripts": {
     "dev": "node --watch --disable-warning=ExperimentalWarning scripts/dev.ts",
     "dev:sources": "node --disable-warning=ExperimentalWarning scripts/dev.ts --no-demo",
+    "studio": "node --disable-warning=ExperimentalWarning scripts/dev.ts --no-demo",
+    "audit": "node --disable-warning=ExperimentalWarning scripts/audit-cli.ts",
     "build": "node --disable-warning=ExperimentalWarning scripts/build.ts",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
     "test:browser": "node --disable-warning=ExperimentalWarning scripts/check-layout.ts",
-    "check:coverage": "node --disable-warning=ExperimentalWarning scripts/check-layout.ts --layout-only && node --disable-warning=ExperimentalWarning scripts/check-layout.ts --layout-only --sources",
+    "check:coverage": "node --disable-warning=ExperimentalWarning scripts/check-layout.ts --layout-only",
+    "check:coverage:sources": "node --disable-warning=ExperimentalWarning scripts/check-layout.ts --layout-only --sources",
     "typecheck": "tsc",
     "lorem": "node --disable-warning=ExperimentalWarning scripts/lorem.ts"
   },

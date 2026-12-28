@@ -25,12 +25,14 @@ export interface PreparedSegments {
   readonly letterSpacing: number;
   readonly spacingGraphemeCounts: readonly number[];
   readonly discretionaryHyphenWidth: number;
+  /** Font shaping lost when Pretext measures soft-hyphen fragments independently. */
+  readonly widthCorrection?: (start: number, end: number, hyphenated: boolean) => number;
 }
 
 /* Editorial limits for justified spacing. fit-rules holds the site's values.
    Shrinking is bounded relative to the font's own space, stretching in ems:
    a condensed face with a narrow space may still open its gaps to a readable
-   width, while no face should show gaps wider than half an em. */
+   width. River penalties and hard gap limits are separate controls. */
 export interface BreakRules {
   /** A word space may shrink to this fraction of its natural width. */
   minSpace: number;
@@ -38,6 +40,10 @@ export interface BreakRules {
   tightSpace: number;
   /** A gap wider than this many ems reads as a river. */
   riverGap: number;
+  /** Largest permitted word gap in ems; unlike riverGap, this is a hard limit. */
+  maxGap: number;
+  /** A line without stretchable spaces must still occupy this fraction of the measure. */
+  minLineFill: number;
   /** Demerits for ending a line with a hyphen, doubled after another hyphenated line; a 0.1em stretch costs 100. */
   hyphenPenalty: number;
   /** Demerits every line costs, so a paragraph does not gain lines for free. */
@@ -84,11 +90,15 @@ export interface SpacingQuality {
   /** Mean |stretch| in ems over justified lines. */
   meanStretch: number;
   maxStretch: number;
+  /** Largest justified word gap in ems, including its natural width. */
+  maxGap: number;
   /** Justified lines whose gaps exceed the river width. */
   rivers: number;
   /** Lines that end short of the measure: a lone word, or a natural last line. */
   short: number;
   hyphens: number;
+  /** Justified lines whose word spaces shrink below tightSpace. */
+  tight?: number;
 }
 
 export interface ParagraphBreaks {
@@ -158,7 +168,8 @@ export function lineNaturalWidth(prepared: PreparedSegments, start: number, end:
   for (let index = start; index < end; index++) {
     width += (index > start ? leadingSpacing(prepared, index) : 0) + (prepared.widths[index] ?? 0);
   }
-  return width + (hyphenated ? prepared.discretionaryHyphenWidth : terminalSpacing(prepared, start, end));
+  return width + (hyphenated ? prepared.discretionaryHyphenWidth : terminalSpacing(prepared, start, end))
+    + (prepared.widthCorrection?.(start, end, hyphenated) ?? 0);
 }
 
 /** The visible gap between two words: the space glyph plus the letter-spacing on both sides. */
@@ -168,8 +179,8 @@ export function wordGap(prepared: PreparedSegments): number {
   return Math.max(0.5, width + 2 * prepared.letterSpacing);
 }
 
-function roundTowardZero(value: number): number {
-  return (value < 0 ? Math.ceil(value / LAYOUT_UNIT) : Math.floor(value / LAYOUT_UNIT)) * LAYOUT_UNIT;
+function roundDown(value: number): number {
+  return Math.floor(value / LAYOUT_UNIT) * LAYOUT_UNIT;
 }
 
 /** Everything both breakers need: break points, line widths, spacing and demerits. */
@@ -215,21 +226,23 @@ function createParagraph(prepared: PreparedSegments, options: BreakOptions): Par
     if (start >= end) return null;
     const hyphenated = to.kind === "hyphen";
     const natural = (advance[end] ?? 0) - (advance[start] ?? 0) - leadingSpacing(prepared, start)
-      + (hyphenated ? prepared.discretionaryHyphenWidth : terminalSpacing(prepared, start, end));
+      + (hyphenated ? prepared.discretionaryHyphenWidth : terminalSpacing(prepared, start, end))
+      + (prepared.widthCorrection?.(start, end, hyphenated) ?? 0);
     return { start, end, natural, spaces: (spacesBefore[end] ?? 0) - (spacesBefore[start] ?? 0), hyphenated };
   };
 
   const natural = (stats: LineStats): Spacing => ({ justified: false, wordSpacing: 0, ratio: 1, stretch: 0, width: stats.natural });
   const stretched = (stats: LineStats): Spacing => {
-    const wordSpacing = roundTowardZero((measure - stats.natural) / stats.spaces);
+    const wordSpacing = roundDown((measure - stats.natural) / stats.spaces);
     return { justified: true, wordSpacing, ratio: (gap + wordSpacing) / gap, stretch: wordSpacing / size, width: stats.natural + stats.spaces * wordSpacing };
   };
   const spacingFor = (stats: LineStats, last: boolean): Spacing | null => {
     const slack = measure - stats.natural;
-    if (!stats.spaces) return slack >= -WIDTH_EPSILON ? natural(stats) : null;
+    if (!stats.spaces) return slack >= -WIDTH_EPSILON && stats.natural >= measure * rules.minLineFill ? natural(stats) : null;
     if (slack >= 0 && last && rules.lastLine === "natural") return natural(stats);
     const spacing = stretched(stats);
-    return spacing.ratio >= rules.minSpace - 1e-9 ? spacing : null;
+    return spacing.ratio >= rules.minSpace - 1e-9
+      && (gap + spacing.wordSpacing) / size <= rules.maxGap + 1e-9 ? spacing : null;
   };
   const demeritsFor = (stats: LineStats, spacing: Spacing, last: boolean, afterHyphen: boolean): number => {
     let demerits = rules.linePenalty;
@@ -278,9 +291,11 @@ function finishParagraph(paragraph: Paragraph, path: readonly number[], options:
     spacing: {
       meanStretch: stretches.length ? stretches.reduce((sum, value) => sum + value, 0) / stretches.length : 0,
       maxStretch: Math.max(0, ...stretches),
+      maxGap: Math.max(0, ...stretchedLines.map(line => (paragraph.gap + line.wordSpacing) / size)),
       rivers: stretchedLines.filter(line => (paragraph.gap + line.wordSpacing) / size > rules.riverGap).length,
       short: lines.filter(line => !line.justified && line.natural < options.width - WIDTH_EPSILON).length,
       hyphens: lines.filter(line => line.hyphenated).length,
+      tight: stretchedLines.filter(line => line.ratio < rules.tightSpace - 1e-9).length,
     },
   };
 }
@@ -297,24 +312,38 @@ export function breakParagraphs(prepared: PreparedSegments, options: BreakOption
   const total = Array.from({ length: maxLines + 1 }, () => new Float64Array(points.length).fill(Infinity));
   const previous = Array.from({ length: maxLines + 1 }, () => new Int32Array(points.length).fill(-1));
   total[0]![0] = 0;
-  // Scanning backwards from each break, a line only grows, so the search
-  // stops once even fully shrunk spaces cannot fit it in the measure.
-  for (let to = 1; to < points.length; to++) {
-    const last = to === points.length - 1;
-    const target = points[to]!;
-    for (let from = to - 1; from >= 0; from--) {
-      const origin = points[from]!;
+  // Extend only paths that can start another line within the budget. Long
+  // source pools otherwise spend most of their time measuring unreachable
+  // breaks after the region is already full. The graph still includes every
+  // feasible path; a line only grows as its ending break advances.
+  for (let from = 0; from < points.length - 1; from++) {
+    const counts: number[] = [];
+    for (let count = 0; count < maxLines; count++) {
+      if (total[count]![from] !== Infinity) counts.push(count);
+    }
+    if (!counts.length) continue;
+    const origin = points[from]!;
+    for (let to = from + 1; to < points.length; to++) {
+      const last = to === points.length - 1;
+      const target = points[to]!;
       const stats = paragraph.lineStats(origin, target);
       if (!stats) continue;
-      if (stats.natural + stats.spaces * (rules.minSpace - 1) * gap > measure + WIDTH_EPSILON) break;
+      if (stats.natural + stats.spaces * (rules.minSpace - 1) * gap > measure + WIDTH_EPSILON) {
+        // A discretionary hyphen disappears when the word continues. Its
+        // extra advance can make this break wider than the following one.
+        if (stats.hyphenated) continue;
+        break;
+      }
       const spacing = paragraph.spacingFor(stats, last);
       if (!spacing) continue;
       const demerits = paragraph.demeritsFor(stats, spacing, last, origin.kind === "hyphen");
-      for (let count = 1; count <= maxLines; count++) {
-        const before = total[count - 1]![from] ?? Infinity;
-        if (before === Infinity) continue;
+      for (const beforeCount of counts) {
+        const count = beforeCount + 1;
+        const before = total[beforeCount]![from]!;
         const candidate = before + demerits;
-        if (candidate < (total[count]![to] ?? Infinity)) {
+        // Preserve the existing preference for the later break on exact ties.
+        if (candidate < total[count]![to]!
+          || (candidate === total[count]![to] && from > previous[count]![to]!)) {
           total[count]![to] = candidate;
           previous[count]![to] = from;
         }
