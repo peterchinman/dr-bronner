@@ -204,14 +204,18 @@ try {
           range.selectNodeContents(lines[0]);
           return Math.abs(range.getBoundingClientRect().height - available) <= 0.5;
         });
-        // The painted gap above each column member's text: from the previous block's
-        // bottom edge, the last block's text to the column's foot.
+        // The painted leftover above each column member's text (excluding authored row-gap),
+        // and the gap from the last block's text to the column's content foot.
         const columns = [...document.querySelectorAll('[data-fit-column][data-fit-column-status="composed"]')].map(column => {
+          const style = getComputedStyle(column);
+          const box = column.getBoundingClientRect();
+          const top = box.top + (parseFloat(style.paddingTop) || 0);
+          const bottom = box.bottom - (parseFloat(style.paddingBottom) || 0);
+          const rowGap = parseFloat(style.rowGap) || 0;
           const texts = [...column.children].map(member => member.querySelector('[data-fit-text]').getBoundingClientRect());
-          const before = column.previousElementSibling.getBoundingClientRect();
-          return { name: column.dataset.fitColumn, tolerance: parseFloat(getComputedStyle(column).getPropertyValue('--fit-share-tolerance')),
-            gapsAbove: texts.map((rect, index) => rect.top - (index ? texts[index - 1].bottom : before.bottom)),
-            foot: column.getBoundingClientRect().bottom - texts.at(-1).bottom };
+          return { name: column.dataset.fitColumn, tolerance: parseFloat(style.getPropertyValue('--fit-share-tolerance')),
+            gapsAbove: texts.map((rect, index) => rect.top - (index ? texts[index - 1].bottom + rowGap : top)),
+            foot: bottom - texts.at(-1).bottom };
         });
         const panelEl = document.querySelector('[data-area="panel"]');
         const navEl = panelEl?.querySelector('.work-links');
@@ -533,9 +537,11 @@ try {
     const story = document.querySelector('[data-fit="story"]');
     const panel = document.querySelector('[data-area="panel"]');
     const before = panel.getBoundingClientRect();
-    story.style.height = '1px';
+    story.style.flex = 'none';
+    story.style.height = '0px';
     const report = labelComposition.refit();
     const after = panel.getBoundingClientRect();
+    story.style.removeProperty('flex');
     story.style.removeProperty('height');
     labelComposition.refit();
     return { mode: document.querySelector('.label').dataset.composition, complete: report.complete,

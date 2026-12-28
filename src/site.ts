@@ -8,6 +8,7 @@
                    the ribbon and splitting the bottom section into a bold uppercase
                    `story-lead` above `story` so the center white box stays centered). */
 import {
+  columnNode,
   defineSite,
   el,
   fill,
@@ -121,14 +122,14 @@ export const TALL_MIN_HEIGHT = 1020;
 
 /** Declaratively derive a `[base, tall]` recipe pair without duplicating grid columns or areas:
  *  inserts the `billboard` row right above `ribbon` (preserving flanking outer columns) and
- *  inserts the larger bold uppercase `story-lead` band right above `story`. */
+ *  enables `story-lead` + `story` as a shared flexible-ratio bottom column (`columns.bottom`)
+ *  that prefers 32/68 proportions while flexing freely to fill 100% of available height. */
 function withTall<const BaseName extends string, R extends string>(
   base: RecipeSpec<R> & { readonly name: BaseName },
   options: {
     readonly billboardSize?: string;
     readonly introLines?: readonly [number, number];
     readonly introTarget?: number;
-    readonly leadShare?: number;
     readonly extraTokens?: Readonly<Record<string, string>>;
   } = {},
 ): readonly [
@@ -138,23 +139,25 @@ function withTall<const BaseName extends string, R extends string>(
   const ribbonIndex = base.areas.findIndex(row => row.includes("ribbon"));
   const storyIndex = base.areas.findIndex(row => row.includes("story"));
   const billboardRow = base.areas[ribbonIndex]!.map(cell => (cell === "ribbon" ? "billboard" : cell));
-  const leadRow = base.areas[storyIndex]!.map(cell => (cell === "story" ? "story-lead" : cell));
-  const leadShare = options.leadShare ?? 0.32;
-  // Use integer fr weights >= 1 (e.g. 32fr / 68fr) so if one fill track freezes
-  // at its minimum, the remaining track still has flex >= 1 and absorbs 100% of
-  // free space instead of leaking leftover height into auto rows like `panel`.
-  const leadWeight = Math.max(1, Math.round(leadShare * 100));
-  const storyWeight = Math.max(1, 100 - leadWeight);
   const storyTrack = base.rows[storyIndex]!;
   const storyMinPx = storyTrack.minPx ?? 115;
+  const combinedMinPx = storyMinPx + 68;
 
   const rows = [...base.rows];
   const areas = [...base.areas];
-  // Split the bottom remainder proportionally so `story-lead` scales smoothly with `story` height.
-  rows.splice(storyIndex, 1, fill("68px", 68, leadWeight), fill("var(--story-min-height)", storyMinPx, storyWeight));
-  areas.splice(storyIndex, 0, leadRow);
+  // Reserve combined minimum height for `story-lead` + `story` inside one shared bottom column.
+  rows.splice(storyIndex, 1, fill(`${combinedMinPx}px`, combinedMinPx));
   rows.splice(ribbonIndex, 0, intrinsic("billboard"));
   areas.splice(ribbonIndex, 0, billboardRow);
+
+  const standardOverrides: Partial<Record<R, RegionOverride>> = {
+    ...base.overrides,
+    ["story-lead" as R]: { ...base.overrides?.["story-lead" as R], hidden: true },
+  };
+  const standard: RecipeSpec<R> & { readonly name: BaseName } = {
+    ...base,
+    overrides: standardOverrides,
+  };
 
   const tallOverrides: Partial<Record<R, RegionOverride>> = {
     ...base.overrides,
@@ -165,6 +168,7 @@ function withTall<const BaseName extends string, R extends string>(
     },
     ["billboard" as R]: { phase: "basis" },
     ["billboard-sub" as R]: { phase: "basis" },
+    ["story-lead" as R]: { hidden: false },
   };
 
   const tall: RecipeSpec<R> & { readonly name: `${BaseName}-tall` } = {
@@ -180,7 +184,7 @@ function withTall<const BaseName extends string, R extends string>(
     areas,
     overrides: tallOverrides,
   };
-  return [base, tall] as const;
+  return [standard, tall] as const;
 }
 
 const mobileRecipes = withTall({
@@ -619,20 +623,17 @@ export const site = defineSite({
     "story-lead": {
       tag: "aside",
       className: "label__story-lead text-lead text-justify",
-      area: "story-lead",
       tags: ["story-lead"],
       profile: "label",
       label: "Bottom Upper Proclamation",
-      description: "Larger bold uppercase proclamation band above the bottom excerpt on tall viewports.",
+      description: "Larger bold uppercase proclamation band sharing the bottom column above the excerpt on tall viewports.",
     },
     story: {
       tag: "blockquote",
       className: "label__story text-body text-body--compact text-justify",
-      area: "story",
       tags: ["excerpt"],
       label: "Bottom Main Excerpt",
       description: "Full-width justified closing passage absorbing the remaining bottom height of the label.",
-      style: `padding-block: var(--band-gap); padding-inline: var(--blue-pad-x);`,
     },
     footer: {
       tag: "footer",
@@ -651,7 +652,22 @@ export const site = defineSite({
     },
   },
 
-  columns: {},
+  columns: {
+    bottom: {
+      area: "story",
+      className: "label__bottom",
+      members: ["story-lead", "story"],
+      /* Prefer ~32/68 proportions when matching snippets exist, but flex widely
+         (±0.55) so sparse snippet pools still fill 100% of the bottom height. */
+      shareTolerance: 0.55,
+      shares: {
+        "mobile-tall": { "story-lead": 0.32, story: 0.68 },
+        "spread-tall": { "story-lead": 0.32, story: 0.68 },
+        "wide-tall": { "story-lead": 0.32, story: 0.68 },
+        "poster-tall": { "story-lead": 0.32, story: 0.68 },
+      },
+    },
+  },
 
   stacks: {
     panel: {
@@ -729,8 +745,7 @@ export const site = defineSite({
       regionNode("wing-right-heading-2"),
       regionNode("wing-right-body-2")),
     flowNode("outer-right"),
-    regionNode("story-lead"),
-    regionNode("story"),
+    columnNode("bottom"),
     regionNode("footer")),
 
   recipes: [

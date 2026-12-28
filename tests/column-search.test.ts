@@ -156,3 +156,35 @@ test("fitColumn and fitIntrinsicStack never pick two length versions from the sa
   assert.equal(fit.members[0]?.sourceId, "story-short");
   assert.equal(fit.members[1]?.sourceId, "alt-long", "skips story-long because story-short already used group 'story'");
 });
+
+test("a flexible-tolerance column prefers its designed ratio when available, and flexes to fill 100% when sparse", () => {
+  // 10 lines * 12px = 120px column height; preferred ratio 30/70 (3 lines + 7 lines).
+  const dense: ColumnInput = {
+    name: "bottom",
+    height: 120,
+    shareTolerance: 0.55,
+    members: [
+      { input: member("story-lead", pool("lead", [1, 3, 6])), share: 0.3 },
+      { input: member("story", pool("story", [4, 7, 9])), share: 0.7 },
+    ],
+  };
+  const denseFit = fitColumn(dense, syntheticMeasurer());
+  assert.ok(denseFit);
+  assert.deepEqual(denseFit.members.map(m => m.lines), [3, 7], "picks preferred 30/70 ratio when available");
+
+  // Sparse pool lacks 3+7, only has 1-line lead and 9-line story (or 6+4): flexes to fill 100% with zero gap!
+  const sparse: ColumnInput = {
+    name: "bottom",
+    height: 120,
+    shareTolerance: 0.55,
+    members: [
+      { input: member("story-lead", pool("lead", [1, 2])), share: 0.3 },
+      { input: member("story", pool("story", [9])), share: 0.7 },
+    ],
+  };
+  const sparseFit = fitColumn(sparse, syntheticMeasurer());
+  assert.ok(sparseFit);
+  assert.deepEqual(sparseFit.members.map(m => m.lines), [1, 9], "flexes outside preferred ratio to fill 100% instead of leaving a gap");
+  assert.equal(sparseFit.used, 120);
+  assert.equal(sparseFit.residual, 0);
+});

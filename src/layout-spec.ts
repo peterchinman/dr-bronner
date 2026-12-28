@@ -173,6 +173,8 @@ export interface RegionOverride {
   /** When true, the track already sizes this region's block axis (e.g. `linesTrack`),
    *  so rendering leaves `block-size` unset to avoid subpixel hairline seams. */
   readonly trackSized?: boolean;
+  /** When true, hide this region in this recipe even if its enclosing container area is active. */
+  readonly hidden?: boolean;
 }
 
 export interface GraphicShape {
@@ -244,6 +246,10 @@ export interface ColumnSpec<R extends string = string> {
   readonly members: readonly R[];
   readonly shares: Readonly<Record<string, Readonly<Record<string, number>> | undefined>>;
   readonly shareTolerance?: number;
+  /** Optional grid area owned directly by this column container (e.g. "story"). */
+  readonly area?: string;
+  /** Optional CSS class for the column wrapper; defaults to "label__column". */
+  readonly className?: string;
 }
 
 export interface RecipeSpec<R extends string = string> {
@@ -401,7 +407,12 @@ export function structureAreaMap(spec: SiteSpec): {
     if ("column" in node) {
       const column = spec.columns[node.column];
       if (!column) return;
-      for (const member of column.members) walk({ region: member }, enclosingArea);
+      const area = column.area ?? enclosingArea;
+      if (column.area) {
+        areas.add(column.area);
+        containerAreas.add(column.area);
+      }
+      for (const member of column.members) walk({ region: member }, area);
       return;
     }
     if ("flow" in node) {
@@ -438,6 +449,7 @@ export function visibleRegions(spec: SiteSpec, recipeName: string): Set<string> 
   const { regionArea } = structureAreaMap(spec);
   const visible = new Set<string>();
   for (const name of Object.keys(spec.regions)) {
+    if (recipe.overrides?.[name]?.hidden) continue;
     const area = regionArea.get(name);
     if (!area || activeAreas.has(area)) visible.add(name);
   }
@@ -1122,7 +1134,11 @@ export function renderSiteHTML(spec: SiteSpec, node: StructureNode = spec.struct
     const col = spec.columns[node.column];
     if (!col) throw new Error(`Unknown column "${node.column}".`);
     const members = col.members.map(name => renderSiteHTML(spec, { region: name })).join("\n");
-    return renderElement("div", { class: "label__column", "data-fit-column": node.column }, members);
+    return renderElement("div", {
+      class: col.className ?? "label__column",
+      ...(col.area ? { "data-area": col.area } : {}),
+      "data-fit-column": node.column,
+    }, members);
   }
   if ("flow" in node) {
     const flow = spec.flows?.[node.flow];

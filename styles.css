@@ -318,11 +318,17 @@ a:focus-visible {
   line-height: var(--leading-solid);
 }
 
+/* Shared bottom remainder column: holds `story` on standard viewports, and composes
+   `story-lead` + `story` together on tall viewports with preferred 32/68 proportions. */
+.label__bottom {
+  padding-block: var(--band-gap);
+  padding-inline: var(--blue-pad-x);
+  row-gap: var(--band-gap);
+}
+
 /* Tall-viewport upper bottom section: larger bold uppercase proclamation above `story`. */
 .label__story-lead {
   color: var(--color-paper);
-  padding-block: var(--band-gap) 0;
-  padding-inline: var(--blue-pad-x);
 }
 
 /* Centered white paper square(s) shown on the blue field while Oswald and the

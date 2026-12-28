@@ -564,6 +564,11 @@ export function startComposition(
     for (const flow of flows) {
       if (!activeFlows.includes(flow)) restoreFlow(flow);
     }
+    for (const column of columns) {
+      if (!column.members.every(member => active.includes(member))) {
+        delete column.element.dataset.fitColumnStatus;
+      }
+    }
     // Measure viewport scale BEFORE setting data-composition="canvas", because activating
     // nowrap on unfitted line regions (like a wide SSR footer) can transiently overflow
     // narrow mobile viewports and cause mobile browsers to zoom out window.innerWidth.
