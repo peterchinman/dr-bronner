@@ -1023,7 +1023,7 @@ export function renderSiteCSS(spec: SiteSpec): string {
     for (const area of containerAreas) {
       if (!activeAreas.has(area)) rules.push(`  ${spec.rootSelector} [data-area="${area}"] { display: none; }`);
       else if (followerAreas.has(area)) {
-        rules.push(`  ${spec.rootSelector}[data-composition="canvas"] [data-area="${area}"] { contain: size; align-self: stretch; justify-self: stretch; }`);
+        rules.push(`  ${spec.rootSelector}[data-composition="canvas"] [data-area="${area}"] { contain: size; height: 0; min-height: 100%; align-self: stretch; justify-self: stretch; }`);
       }
     }
 
@@ -1043,7 +1043,7 @@ export function renderSiteCSS(spec: SiteSpec): string {
         rules.push(`  ${spec.rootSelector}[data-composition="canvas"] [data-fit="${name}"] { ${orientationDeclarations(orientation).join(" ")} }`);
       }
       if (followers.has(name) && regionPhase(spec, recipe, name) === "follow") {
-        rules.push(`  ${spec.rootSelector}[data-composition="canvas"] [data-fit="${name}"] { contain: size; align-self: stretch; justify-self: stretch; }`);
+        rules.push(`  ${spec.rootSelector}[data-composition="canvas"] [data-fit="${name}"] { contain: size; height: 0; min-height: 100%; align-self: stretch; justify-self: stretch; }`);
       }
     }
 
@@ -1092,7 +1092,6 @@ function renderRibbonSVG(regionName: string, ribbon: RibbonGeometry): string {
   }, `{{ region.${regionName} }}`);
   const text = renderElement("text", {
     class: "ribbon__text",
-    "dominant-baseline": "central",
     "data-fit-text": "",
   }, textPath);
   return renderElement("svg", {

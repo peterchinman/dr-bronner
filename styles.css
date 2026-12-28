@@ -181,26 +181,25 @@ a:focus-visible {
   .hero-banner {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    /* Mobile compact ribbon is shorter relative to the title: allocate 56% to
-       the arch curve so PETER CHINMAN keeps comfortable clearance below the
-       curved arch (even at its outer P/N edges) while staying centered above the panel. */
-    grid-template-rows: 56% 44%;
+    /* Single auto row equals the ribbon's exact intrinsic height in both WebKit
+       and Blink (avoiding WebKit's percentage grid-template-rows inflation). */
+    grid-template-rows: auto;
     align-items: center;
     justify-items: center;
     padding-block: var(--band-gap) 8px;
   }
 
   .hero-banner > .label__ribbon {
-    grid-row: 1 / 3;
+    grid-row: 1;
     grid-column: 1;
     align-self: stretch;
   }
 
   .hero-banner > .hero-banner__name {
-    grid-row: 2;
+    grid-row: 1;
     grid-column: 1;
-    align-self: center;
-    margin-block-start: 0;
+    align-self: end;
+    margin-block: 0 2px;
     padding-block-end: 0;
     max-width: 65%;
   }
@@ -208,11 +207,11 @@ a:focus-visible {
 
 @media (width >= 640px) {
   .hero-banner {
-    grid-template-rows: 49% 51%;
     padding-block: var(--band-gap) 4px;
   }
 
   .hero-banner > .hero-banner__name {
+    margin-block-end: 6px;
     letter-spacing: var(--tracking-extra-wide);
   }
 }
@@ -285,16 +284,21 @@ a:focus-visible {
   opacity: 0.9;
 }
 
+/* Intrinsic 1:1 padding box so WebKit/Safari never collapses the auto grid row
+   of the QR code to 0px inside a size-contained wing column. */
 .wing-badge {
+  position: relative;
   width: 100%;
-  padding: 0;
+  height: 0;
+  padding: 0 0 100%;
 }
 
 .wing-badge__svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: 1;
+  height: 100%;
 }
 
 /* Tall-viewport BIG LETTER billboard + ribbon-sized single-line subtitle.

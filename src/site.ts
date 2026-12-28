@@ -59,10 +59,13 @@ export const BRONNER_RIBBON: RibbonGeometry = {
       strokeLinejoin: "round",
     },
   ],
-  textPathD: "M 38 41 C 125 25.5 215 19.5 313.5 19.5 C 412 19.5 502 25.5 589 41",
+  /* Alphabetic baseline curves (shifted +8.5 units below the band centerline)
+     so uppercase Oswald sits vertically centered identically in WebKit/iOS Safari
+     and Chromium without relying on `dominant-baseline="central"` on `<textPath>`. */
+  textPathD: "M 38 49.5 C 125 34 215 28 313.5 28 C 412 28 502 34 589 49.5",
   inset: 22,
   compactWidth: 408,
-  compactTextPathD: "M 25 41 C 81.3 25.5 139.9 19.5 204 19.5 C 268.1 19.5 326.7 25.5 383 41",
+  compactTextPathD: "M 25 49.5 C 81.3 34 139.9 28 204 28 C 268.1 28 326.7 34 383 49.5",
   compactInset: 15,
   fontSize: 21,
   fontSizeRange: [15, 23],
